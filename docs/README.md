@@ -57,6 +57,11 @@ On English Wikipedia, use `{{bots|optout=CS1}}` to keep plain references in thei
 
 Bugs and requested changes are listed here: <https://en.wikipedia.org/wiki/User_talk:Citation_bot>.
 
+For IEEE standards with a `10.1109/IEEESTD.*` DOI, Citation Bot uses Crossref's
+full XML record to format compatible citations as `{{cite book}}`. It puts the
+standard designation in `|title=` and the descriptive title in `|chapter=`.
+Existing publication dates and page ranges are preserved.
+
 ## Web Interface vs. Gadget: Slow Mode Differences
 
 The Citation Bot has two main user-facing interfaces with different performance characteristics:
