@@ -585,7 +585,14 @@ function is_hdl_works(string $hdl): string|null|false {
     return get_loc_from_hdl_header($headers_test);
 }
 
+function ieee_standard_doi(string $doi): bool {
+    return preg_match('~\A10\.1109/IEEESTD\.\d{4}\.\d+\z~i', $doi) === 1;
+}
+
 function conference_doi(string $doi): bool {
+    if (ieee_standard_doi($doi)) {
+        return false;
+    }
     if (mb_stripos($doi, '10.1007/978-3-662-44777') === 0) {
         return false; // Manual override of stuff
     }

@@ -6,6 +6,119 @@ require_once dirname(__DIR__, 3) . '/testBaseClass.php';
 use PHPUnit\Framework\Attributes\DataProvider;
 
 final class DoiTest extends testBaseClass {
+    private const string IEEE_STANDARD_DOI = '10.1109/IEEESTD.2022.9844436';
+    private const string IEEE_STANDARD_TITLE = 'IEEE Std 802.3-2022 (Revision of IEEE Std 802.3-2018)';
+    private const string IEEE_STANDARD_CHAPTER = 'IEEE Standard for Ethernet';
+
+    private static function ieeeStandardXml(string $doi, string $variant): string {
+        return '<doi_records><doi_record><crossref><standard><standard_metadata>' .
+            '<titles><title>' . self::IEEE_STANDARD_CHAPTER . '</title></titles>' .
+            '<designators><std_as_published><std_designator>802.3-2022</std_designator>' .
+            '<std_variant_form>' . $variant . '</std_variant_form></std_as_published></designators>' .
+            '<approval_date><month>5</month><day>13</day><year>2022</year></approval_date>' .
+            '<isbn media_type="electronic">978-1-5044-8725-2</isbn>' .
+            '<publisher><publisher_name>IEEE</publisher_name></publisher>' .
+            '<doi_data><doi>' . $doi . '</doi></doi_data></standard_metadata></standard></crossref></doi_record></doi_records>';
+    }
+
+    #[DataProvider('ieeeStandardCitationCases')]
+    public function testIeeeStandardDuringPageProcessing(string $source, string $publisher): void {
+        $request_count = 0;
+        $xml = self::ieeeStandardXml(mb_strtolower(self::IEEE_STANDARD_DOI), self::IEEE_STANDARD_TITLE);
+        $this->with_function_stubs([
+            'doi_works' => true,
+            'doi_active' => true,
+            'curl_exec' => false,
+            'sleep' => 0,
+            'bot_curl_exec' => static function (CurlHandle $handle) use (&$request_count, $xml): string {
+                $url = (string) curl_getinfo($handle, CURLINFO_EFFECTIVE_URL);
+                if (!str_contains($url, '/transform/application/vnd.crossref.unixref+xml?')) {
+                    return '';
+                }
+                ++$request_count;
+                return $xml;
+            },
+        ], function () use ($source, $publisher, &$request_count): void {
+            $citation = $source . '|date=July 2022|pages=1–7025|doi=' . self::IEEE_STANDARD_DOI .
+                '|isbn=978-1-5044-8725-2}}';
+            $template = $this->process_citation($citation);
+
+            $this->assertSame(1, $request_count);
+            $this->assertSame('cite book', $template->wikiname());
+            $this->assertSame(self::IEEE_STANDARD_CHAPTER, $template->get('chapter'));
+            $this->assertSame(self::IEEE_STANDARD_TITLE, $template->get('title'));
+            $this->assertSame($publisher, $template->get('publisher'));
+            $this->assertSame('July 2022', $template->get('date'));
+            $this->assertSame('1–7025', $template->get('pages'));
+            $this->assertSame('978-1-5044-8725-2', $template->get('isbn'));
+            $this->assertTrue($template->blank(['journal', 'volume', 'issue']));
+
+            $updated = $template->parsed_text();
+            $this->assertSame($updated, $this->process_citation($updated)->parsed_text());
+        });
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function ieeeStandardCitationCases(): array {
+        return [
+            'reported cite journal' => [
+                '{{Cite journal|title=' . self::IEEE_STANDARD_CHAPTER .
+                '|journal=IEEE STD 802.3-2022 (Revision of IEEE STD 802.3-2018)', 'IEEE',
+            ],
+            'existing cite book with a descriptive title' => [
+                '{{Cite book|title=' . self::IEEE_STANDARD_CHAPTER, 'IEEE',
+            ],
+            'already structured with an explicit publisher' => [
+                '{{Cite book|chapter=' . self::IEEE_STANDARD_CHAPTER . '|title=' . self::IEEE_STANDARD_TITLE .
+                '|publisher=[[Institute of Electrical and Electronics Engineers|IEEE]]',
+                '[[Institute of Electrical and Electronics Engineers|IEEE]]',
+            ],
+        ];
+    }
+
+    public function testIeeeStandardWithoutACompleteVariant(): void {
+        $this->with_function_stubs([
+            'doi_works' => true,
+            'doi_active' => true,
+            'bot_curl_exec' => self::ieeeStandardXml(self::IEEE_STANDARD_DOI, 'IEEE Std 802.3-2022 (Revision of'),
+        ], function (): void {
+            $template = $this->make_citation('{{cite web|doi=' . self::IEEE_STANDARD_DOI . '}}');
+            expand_by_doi($template);
+
+            $this->assertSame('cite book', $template->wikiname());
+            $this->assertSame('IEEE Std 802.3-2022', $template->get('title'));
+            $this->assertSame(self::IEEE_STANDARD_CHAPTER, $template->get('chapter'));
+            $this->assertSame('IEEE', $template->get('publisher'));
+            $this->assertSame('978-1-5044-8725-2', $template->get('isbn'));
+            $this->assertTrue($template->blank(['date', 'year', 'pages', 'volume', 'issue']));
+        });
+    }
+
+    public function testIeeeStandardWithConflictingJournal(): void {
+        $this->with_function_stubs([
+            'doi_works' => true,
+            'doi_active' => true,
+            'bot_curl_exec' => self::ieeeStandardXml(self::IEEE_STANDARD_DOI, self::IEEE_STANDARD_TITLE),
+        ], function (): void {
+            $template = $this->make_citation('{{cite journal|title=' . self::IEEE_STANDARD_CHAPTER .
+                '|journal=IEEE Std 802.3-2018|doi=' . self::IEEE_STANDARD_DOI . '}}');
+            expand_by_doi($template);
+
+            $this->assertSame('cite journal', $template->wikiname());
+            $this->assertSame(self::IEEE_STANDARD_CHAPTER, $template->get('title'));
+            $this->assertSame('IEEE Std 802.3-2018', $template->get('journal'));
+            $this->assertTrue($template->blank(['chapter', 'publisher']));
+        });
+    }
+
+    public function testIeeeStandardRejectsDifferentRecordDoi(): void {
+        $this->with_function_stubs([
+            'bot_curl_exec' => self::ieeeStandardXml('10.1109/IEEESTD.2018.8457469', self::IEEE_STANDARD_TITLE),
+        ], function (): void {
+            $this->assertNull(query_ieee_standard(self::IEEE_STANDARD_DOI));
+        });
+    }
+
     #[DataProvider('acmProceedingsCitationCases')]
     public function testAcmProceedingsClassificationDuringPageProcessing(
         string $journal, string $isbn, string $extra, string $rest_doi, bool $convert, string $crossref_isbn = '9798400722783'

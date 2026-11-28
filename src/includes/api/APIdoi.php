@@ -38,6 +38,13 @@ function expand_by_doi(Template $template, bool $force = false): void {
     if ($doi && preg_match('~^10\.2307/(\d+)$~', $doi)) {
         $template->add_if_new('jstor', mb_substr($doi, 8));
     }
+    if (ieee_standard_doi($doi) && in_array($template->wikiname(), ['cite book', 'cite journal', 'cite web'], true)) {
+        $standard = query_ieee_standard($doi);
+        if ($standard !== null) {
+            apply_ieee_standard($template, $doi, $standard);
+            return;
+        }
+    }
     $spie_volume_title = '';
     $expand = $doi !== '' && ($force || $template->incomplete());
     $is_spie_doi = str_starts_with(mb_strtolower($doi), '10.1117/12.');
@@ -349,6 +356,110 @@ function expand_by_doi(Template $template, bool $force = false): void {
     }
     spie_add_verified_volume_editors($template, $doi, $spie_volume_title);
     return;
+}
+
+/** @return array{chapter: string, designation: string, title: string, publisher: string, isbn: string}|null */
+function query_ieee_standard(string $doi): ?array {
+    static $ch = null;
+    if ($ch === null) {
+        $ch = bot_curl_init(1.0, [CURLOPT_USERAGENT => BOT_CROSSREF_USER_AGENT], 1024 * 1024);
+    }
+    // OpenURL and REST JSON omit the as-published standard designator.
+    curl_setopt($ch, CURLOPT_URL, 'https://api.crossref.org/works/' . doi_encode($doi) .
+        '/transform/application/vnd.crossref.unixref+xml?mailto=' . CROSSREFUSERNAME);
+    $xml = parse_crossref_xml_response(bot_curl_exec($ch));
+    $metadata = $xml->doi_record->crossref->standard->standard_metadata ?? null;
+    if ($xml === null || $xml->getName() !== 'doi_records' || count($xml->doi_record) !== 1 ||
+        !$metadata instanceof SimpleXMLElement || $metadata->count() !== 1 ||
+        !str_i_same(mb_trim((string) $metadata->doi_data->doi), $doi)) {
+        return null;
+    }
+
+    $chapter = mb_trim((string) $metadata->titles->title);
+    $as_published = $metadata->designators->std_as_published ?? null;
+    $designator = mb_trim((string) ($as_published->std_designator ?? ''));
+    if ($chapter === '' || preg_match('~\A[\p{L}\d][\p{L}\d .:/+()_-]*\z~u', $designator) !== 1 ||
+        preg_match('~\d~', $designator) !== 1) {
+        return null;
+    }
+    $designation = mb_stripos($designator, 'IEEE ') === 0 ? $designator : 'IEEE Std ' . $designator;
+    $variant = mb_trim((string) ($as_published->std_variant_form ?? ''));
+    // IEEE sometimes deposits a variant truncated in the middle of its revision history.
+    $title = $designation;
+    if (preg_match('~\A' . preg_quote($designation, '~') . ' \([^{}|<>]+\)\z~iu', $variant) === 1 &&
+        mb_substr_count($variant, '(') === mb_substr_count($variant, ')')) {
+        $title = $variant;
+    }
+    // Preserve the publisher's capitalization in the designation.
+    $title = sanitize_string($title);
+    $isbn = mb_trim((string) ($metadata->isbn[0] ?? ''));
+    return [
+        'chapter' => $chapter,
+        'designation' => $designation,
+        'title' => $title,
+        'publisher' => mb_trim((string) $metadata->publisher->publisher_name),
+        'isbn' => isbn_valid($isbn) ? $isbn : '',
+    ];
+}
+
+/**
+ * @param Template $template
+ * @param string $doi
+ * @param array{chapter: string, designation: string, title: string, publisher: string, isbn: string} $standard
+ */
+function apply_ieee_standard(Template $template, string $doi, array $standard): void {
+    $title = $template->get_without_comments_and_placeholders('title');
+    $journal = $template->get_without_comments_and_placeholders('journal');
+    $title_is_chapter = $title !== '' && str_equivalent($title, $standard['chapter']);
+    if ($title !== '' && !$title_is_chapter &&
+        !str_equivalent($title, $standard['title']) && !str_equivalent($title, $standard['designation'])) {
+        return;
+    }
+    if (!$template->blank([...array_diff(WORK_ALIASES, ['journal']), ...ISSUE_ALIASES, 'issn', 'eissn', 'book-title']) ||
+        ($title === '' && !$template->blank('title')) ||
+        ($journal === '' && !$template->blank('journal'))) {
+        return;
+    }
+    if (($title === '' || $title_is_chapter) && !$template->blank([...TITLE_LINK_ALIASES, 'script-title', 'trans-title'])) {
+        return;
+    }
+    if ($title_is_chapter && !$template->blank([...CHAPTER_ALIASES_AND_SCRIPT, 'trans-chapter'])) {
+        return;
+    }
+    if ($journal !== '' && (!$title_is_chapter || $template->is_book_series('journal') ||
+        (!str_equivalent($journal, $standard['title']) && !str_equivalent($journal, $standard['designation'])))) {
+        return;
+    }
+    if (!$template->accept_cookie_absent_doi_metadata($doi, $standard['chapter'], $standard['title'])) {
+        return;
+    }
+
+    if ($template->wikiname() !== 'cite book') {
+        $template->change_name_to('cite book');
+        if ($template->wikiname() !== 'cite book') {
+            return;
+        }
+    }
+    if ($journal !== '') {
+        // change_name_to() already moves this pair when converting a journal template.
+        if ($template->has('journal')) {
+            $template->rename('title', 'chapter');
+            $template->rename('journal', 'title');
+        }
+        if ($template->get('title') === $journal && strpbrk($journal, "[<'&") === false) {
+            $template->set('title', $standard['title']);
+        }
+    } elseif ($title_is_chapter) {
+        $template->rename('title', 'chapter');
+    }
+    if ($template->blank('title')) {
+        $template->add('title', $standard['title']);
+    }
+    if ($template->blank(CHAPTER_ALIASES_AND_SCRIPT)) {
+        $template->add_if_new('chapter', $standard['chapter'], 'crossref');
+    }
+    $template->add_if_new('publisher', $standard['publisher'], 'crossref');
+    $template->add_if_new('isbn', $standard['isbn'], 'crossref');
 }
 
 function convert_acm_proceedings_journal(Template $template, string $paper_title, string $volume_title, string $volume_isbn): bool {
