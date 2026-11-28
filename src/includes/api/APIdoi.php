@@ -149,7 +149,7 @@ function expand_by_doi(Template $template, bool $force = false): void {
                 ($container_titles[0] ?? null) === 'SPIE Proceedings';
             $record_volume_title = $spie_volume_title;
             $crossref_volume = (string) $crossRef->volume;
-            $converted_spie_journal = false;
+            $converted_proceedings_journal = false;
             if ($is_spie_proceedings) {
                 if (is_string($container_titles[1] ?? null) && mb_trim($container_titles[1]) !== '') {
                     $record_volume_title = $container_titles[1];
@@ -181,7 +181,7 @@ function expand_by_doi(Template $template, bool $force = false): void {
                     ) {
                         return;
                     }
-                    $converted_spie_journal = true;
+                    $converted_proceedings_journal = true;
                 }
             }
             if (!$expand) {
@@ -191,7 +191,16 @@ function expand_by_doi(Template $template, bool $force = false): void {
                 spie_add_verified_volume_editors($template, $doi);
                 return;
             }
-            $journal_title = $converted_spie_journal ? '' : (string) $crossRef->journal_title;
+            if ($template->wikiname() === 'cite journal' && mb_stripos($doi, '10.1145/') === 0 &&
+                $crossref_type === 'proceedings-article' && str_i_same($crossref_rest_doi, $doi) &&
+                str_i_same((string) $crossRef->doi, $doi) && is_array($container_titles) &&
+                count($container_titles) === 1 && is_string($container_titles[0] ?? null) &&
+                str_equivalent($container_titles[0], (string) $crossRef->volume_title)) {
+                $converted_proceedings_journal = convert_acm_proceedings_journal(
+                    $template, $rest_paper_title, $container_titles[0], (string) $crossRef->isbn
+                );
+            }
+            $journal_title = $converted_proceedings_journal ? '' : (string) $crossRef->journal_title;
             if (
                 ($crossref_type === 'journal-article' || ($crossref_type === '' && $journal_title !== '')) &&
                 conference_citation_conflicts_with_journal($template, $journal_title)
@@ -302,7 +311,7 @@ function expand_by_doi(Template $template, bool $force = false): void {
             if ($crossref_volume_number !== null && $crossref_volume_number > 0) {
                 $template->add_if_new('volume', $crossref_volume, 'crossref');
             }
-            $crossref_issue = $converted_spie_journal ? '' : (string) $crossRef->issue;
+            $crossref_issue = $converted_proceedings_journal ? '' : (string) $crossRef->issue;
             $crossref_issue_number = parse_decimal_integer_prefix($crossref_issue);
             if (mb_strpos($crossref_issue, '-') > 0 || ($crossref_issue_number !== null && $crossref_issue_number > 1)) {
                 // "1" may refer to a journal without issue numbers,
@@ -339,6 +348,55 @@ function expand_by_doi(Template $template, bool $force = false): void {
     }
     spie_add_verified_volume_editors($template, $doi, $spie_volume_title);
     return;
+}
+
+function convert_acm_proceedings_journal(Template $template, string $paper_title, string $volume_title, string $volume_isbn): bool {
+    // The conference cleanup may have set both fields aside before looking up the DOI.
+    $prefix = $template->has('CITATION_BOT_PLACEHOLDER_journal') ? 'CITATION_BOT_PLACEHOLDER_' : '';
+    $title = $template->get_without_comments_and_placeholders($prefix . 'title');
+    $journal = $template->get_without_comments_and_placeholders($prefix . 'journal');
+    if ($title === '' || $journal === '' || mb_trim($paper_title) === '' || mb_trim($volume_title) === '' ||
+        !str_equivalent($title, $paper_title) || str_equivalent($title, $journal) ||
+        str_equivalent($paper_title, $volume_title) ||
+        $template->is_book_series($prefix . 'journal') ||
+        ($prefix !== '' && ($template->has_but_maybe_blank('title') || $template->has_but_maybe_blank('journal')))) {
+        return false;
+    }
+    if (!$template->blank([
+        ...array_diff(WORK_ALIASES, ['journal']), ...CHAPTER_ALIASES_AND_SCRIPT, ...CHAPTER_URL_ALIASES,
+        ...TITLE_LINK_ALIASES, ...ISSUE_ALIASES, 'book-title', 'trans-chapter', 'chapter-format', 'chapter-url-access',
+        'issn', 'eissn', 'CITATION_BOT_PLACEHOLDER_chapter', 'CITATION_BOT_PLACEHOLDER_issue',
+    ])) {
+        return false;
+    }
+
+    $isbn = $template->get_without_comments_and_placeholders('isbn');
+    $isbn_matches = isbn_valid($isbn) && isbn_valid($volume_isbn) &&
+        str_i_same(safe_preg_replace('~[\p{Pd} −]+~u', '', $isbn), safe_preg_replace('~[\p{Pd} −]+~u', '', $volume_isbn));
+    if (($isbn !== '' && $volume_isbn !== '' && !$isbn_matches) ||
+        (!str_equivalent($journal, $volume_title) && !($isbn_matches && titles_are_similar($journal, $volume_title)))) {
+        return false;
+    }
+
+    if ($prefix !== '') {
+        $template->rename($prefix . 'title', 'title');
+        $template->rename($prefix . 'journal', 'journal');
+    }
+    $template->change_name_to('cite book');
+    if ($template->wikiname() !== 'cite book') {
+        if ($prefix !== '') {
+            $template->rename('title', $prefix . 'title');
+            $template->rename('journal', $prefix . 'journal');
+        }
+        return false;
+    }
+    if ($template->get3('title') === $journal && strpbrk($journal, "[<'&") === false) {
+        $book_title = wikify_external_text($volume_title);
+        if ($book_title !== '') {
+            $template->set('title', $book_title);
+        }
+    }
+    return true;
 }
 
 /** Strip an outer title element from the comparison text from Crossref. */

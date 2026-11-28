@@ -6,6 +6,97 @@ require_once dirname(__DIR__, 3) . '/testBaseClass.php';
 use PHPUnit\Framework\Attributes\DataProvider;
 
 final class DoiTest extends testBaseClass {
+    #[DataProvider('acmProceedingsCitationCases')]
+    public function testAcmProceedingsClassificationDuringPageProcessing(
+        string $journal, string $isbn, string $extra, string $rest_doi, bool $convert, string $crossref_isbn = '9798400722783'
+    ): void {
+        $doi = '10.1145/3772318.3790723';
+        $paper_title = 'Y-zipper: 3D Printing Flexible–Rigid Transition Mechanism for Rapid and Reversible Assembly';
+        $volume_title = 'Proceedings of the 2026 CHI Conference on Human Factors in Computing Systems';
+        $record = new SimpleXMLElement('<query><doi>' . $doi . '</doi><isbn>' . $crossref_isbn . '</isbn><volume_title>' .
+            $volume_title . '</volume_title><article_title>' . $paper_title . '</article_title>' .
+            '<year>2026</year><first_page>1</first_page><last_page>17</last_page></query>');
+        $citation = '{{Cite journal |last1=Li |first1=Jiaji |last2=Chang |first2=Xiang |last3=Li |first3=Mingming ' .
+            '|last4=Cao |first4=Dingning |last5=Perroni-Scharf |first5=Maxine |last6=Mrzyglocki |first6=Jeremy ' .
+            '|last7=Yamamoto |first7=Takumi |last8=Freeman |first8=William |last9=Mueller |first9=Stefanie ' .
+            '|date=2026-04-13 |title=' . $paper_title . ' |url=https://dl.acm.org/doi/' . $doi . ' |journal=' . $journal .
+            ' |language=en |publisher=ACM |pages=1–17 |doi=' . $doi . $isbn . '|doi-access=free' . $extra . ' }}';
+        $this->with_function_stubs([
+            'doi_works' => true,
+            'doi_active' => true,
+            'bot_curl_exec' => '',
+            'curl_exec' => false,
+            'sleep' => 0,
+            'query_crossref' => $record,
+            'query_crossref_newapi' => (object) [
+                'DOI' => $rest_doi,
+                'type' => 'proceedings-article',
+                'title' => [$paper_title],
+                'container-title' => [$volume_title],
+            ],
+        ], function () use ($citation, $convert, $paper_title, $volume_title, $journal, $doi): void {
+            $template = $this->process_citation($citation);
+            $this->assertSame($convert ? 'cite book' : 'cite journal', $template->wikiname());
+            $this->assertSame($convert ? $volume_title : $paper_title, $template->get('title'));
+            $this->assertSame($convert ? $paper_title : '', $template->get('chapter'));
+            $this->assertSame($convert ? '' : $journal, $template->get('journal'));
+            $this->assertSame($doi, $template->get('doi'));
+            $this->assertSame('1–17', $template->get('pages'));
+            if ($convert) {
+                $this->assertSame('979-8-4007-2278-3', $template->get('isbn'));
+                $this->assertSame('2026-04-13', $template->get('date'));
+                $this->assertSame('ACM', $template->get('publisher'));
+                $this->assertSame('free', $template->get('doi-access'));
+                $this->assertSame('Mueller', $template->get('last9'));
+                $output = $template->parsed_text();
+                $this->assertSame($output, $this->process_citation($output)->parsed_text());
+            }
+        });
+    }
+
+    /** @return array<string, array{string, string, string, string, bool, 5?: string}> */
+    public static function acmProceedingsCitationCases(): array {
+        $doi = '10.1145/3772318.3790723';
+        $journal = 'Proceedings of the 2026 CHI Conference on Human Factors in Computing System';
+        $isbn = ' |isbn=979-8-4007-2278-3';
+        return [
+            'reported Freeman citation' => [$journal, $isbn, '', $doi, true],
+            'exact proceedings title without an input ISBN' => [$journal . 's', '', '', $doi, true],
+            'title discrepancy without a Crossref ISBN' => [$journal, $isbn, '', $doi, false, ''],
+            'different conference year' => [str_replace('2026', '2025', $journal) . 's', $isbn, '', $doi, false],
+            'conflicting ISBN' => [$journal . 's', ' |isbn=978-0-262-03384-8', '', $doi, false],
+            'periodical issue' => [$journal . 's', $isbn, '|issue=2', $doi, false],
+            'different DOI returned by Crossref' => [$journal . 's', $isbn, '', '10.1145/3772318.3790724', false],
+        ];
+    }
+
+    public function testAcmJournalArticleKeepsItsPeriodical(): void {
+        $doi = '10.1145/358589.358596';
+        $title = 'Improving computer program readability to aid modification';
+        $journal = 'Communications of the ACM';
+        $record = new SimpleXMLElement('<query><doi>' . $doi . '</doi><journal_title>' . $journal .
+            '</journal_title><article_title>' . $title . '</article_title><volume>25</volume><issue>8</issue>' .
+            '<year>1982</year><first_page>512</first_page><last_page>521</last_page></query>');
+        $this->with_function_stubs([
+            'doi_works' => true,
+            'doi_active' => true,
+            'bot_curl_exec' => '',
+            'curl_exec' => false,
+            'sleep' => 0,
+            'query_crossref' => $record,
+            'query_crossref_newapi' => (object) [
+                'DOI' => $doi, 'type' => 'journal-article', 'title' => [$title], 'container-title' => [$journal],
+            ],
+        ], function () use ($doi, $title, $journal): void {
+            $template = $this->process_citation('{{cite journal|title=' . $title . '|journal=' . $journal . '|doi=' . $doi . '}}');
+            $this->assertSame('cite journal', $template->wikiname());
+            $this->assertSame($title, $template->get('title'));
+            $this->assertSame($journal, $template->get('journal'));
+            $this->assertSame('8', $template->get('issue'));
+            $this->assertSame('', $template->get('chapter'));
+        });
+    }
+
     public function testCrossrefContributorDecodesHtmlEntitiesBeforeNameFormatting(): void {
         $template = $this->make_citation('{{cite journal|title=Example|doi=10.5555/example}}');
         $record = new SimpleXMLElement(
