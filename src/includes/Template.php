@@ -1106,6 +1106,78 @@ final class Template
         return true;
     }
 
+    /** Stage the new proceedings conversion; commit only if every original value survives. */
+    public function convert_verified_proceedings_atomically(string $paper, string $volume_title, string $isbn): bool {
+        if ($this->wikiname() !== 'cite journal' || !$this->blank([
+            'archive-url', 'archiveurl', 'archive-date', 'archivedate', 'url-status', 'deadurl',
+            'trans-title', 'script-title', 'trans-journal', 'script-journal',
+        ])) {
+            return false;
+        }
+        $isbn_key = crossref_proceedings_isbn_key($isbn);
+        if (!crossref_proceedings_isbn_allowed($isbn)) {
+            return false;
+        }
+        $prefix = $this->has('CITATION_BOT_PLACEHOLDER_journal') ? 'CITATION_BOT_PLACEHOLDER_' : '';
+        foreach ([$prefix . 'title', $prefix . 'journal'] as $field) {
+            if ($this->get3($field) !== $this->get($field) ||
+                str_contains($this->get3($field), 'CITATION_BOT_PLACEHOLDER_COMMENT') ||
+                str_contains($this->get3($field), '<!--')) {
+                return false;
+            }
+        }
+        $renamed = [
+            $prefix . 'title' => 'chapter', $prefix . 'journal' => 'title',
+            'url' => 'chapter-url', 'url-access' => 'chapter-url-access',
+            'urlaccess' => 'chapter-url-access', 'format' => 'chapter-format',
+        ];
+        // Never discard duplicate, unnamed or protected parameters during a type change.
+        $original = [];
+        foreach ($this->param as $parameter) {
+            $field = $parameter->param;
+            if ($field === '' || ctype_digit($field) || array_key_exists($field, $original)) {
+                return false;
+            }
+            $original[$field] = $parameter->val;
+        }
+        $working = clone $this;
+        $working->param = array_map(static fn (Parameter $p): Parameter => clone $p, $this->param);
+        ob_start();
+        try {
+            if (!convert_acm_proceedings_journal($working, $paper, $volume_title, $isbn)) {
+                return false;
+            }
+            if ($working->blank('isbn') && !$working->add_if_new('isbn', $isbn, 'crossref')) {
+                return false;
+            }
+            if ($working->wikiname() !== 'cite book' ||
+                !crossref_proceedings_titles_match($working->get('chapter'), $paper) ||
+                !crossref_proceedings_titles_match($working->get('title'), $volume_title) ||
+                crossref_proceedings_isbn_key($working->get('isbn')) !== $isbn_key ||
+                !$working->blank([...WORK_ALIASES, ...ISSUE_ALIASES, 'issn', 'eissn',
+                    'CITATION_BOT_PLACEHOLDER_title', 'CITATION_BOT_PLACEHOLDER_journal'])) {
+                return false;
+            }
+            foreach ($original as $field => $value) {
+                if (mb_trim($value) !== '' && $working->get3($renamed[$field] ?? $field) !== $value) {
+                    return false;
+                }
+            }
+        } finally {
+            $staged_output = ob_get_clean();
+        }
+        $this->param = $working->param;
+        $this->name = $working->name;
+        $this->used_by_api = $working->used_by_api;
+        $this->mod_names = $working->mod_names;
+        $this->mod_dashes = $working->mod_dashes;
+        $this->mod_na = $working->mod_na;
+        if ($staged_output !== false) {
+            echo $staged_output;
+        }
+        return true;
+    }
+
     /**
      * @param array<string>|string $param
      */

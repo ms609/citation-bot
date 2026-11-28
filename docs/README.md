@@ -62,6 +62,18 @@ full XML record to format compatible citations as `{{cite book}}`. It puts the
 standard designation in `|title=` and the descriptive title in `|chapter=`.
 Existing publication dates and page ranges are preserved.
 
+For other publishers, DOI expansion can convert an existing journal citation
+with book-like proceedings metadata to `{{cite book}}` when the Crossref REST
+and OpenURL records agree on the DOI, titles, publication identity and a valid
+ISBN. Serial proceedings, unverified subtitles, archive links, ambiguous
+metadata and conflicting fields are excluded. The conversion and ISBN addition
+are staged on a deep copy and committed only when the original populated
+parameters survive. If conversion is declined, that book-like Crossref record
+can fill only missing year and numeric page locators when both records and the
+existing citation agree on publication identity. Title matching is case-sensitive;
+only adjacent documented publication years and verified numeric page ranges are accepted. Existing ACM,
+SPIE and IEEE standards paths are unchanged. No new network requests are made.
+
 ## Web Interface vs. Gadget: Slow Mode Differences
 
 The Citation Bot has two main user-facing interfaces with different performance characteristics:
