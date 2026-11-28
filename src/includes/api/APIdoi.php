@@ -191,13 +191,14 @@ function expand_by_doi(Template $template, bool $force = false): void {
                 spie_add_verified_volume_editors($template, $doi);
                 return;
             }
+            $acm_volume_title = is_array($container_titles) && count($container_titles) === 1 ?
+                ($container_titles[0] ?? null) : null;
             if ($template->wikiname() === 'cite journal' && mb_stripos($doi, '10.1145/') === 0 &&
                 $crossref_type === 'proceedings-article' && str_i_same($crossref_rest_doi, $doi) &&
-                str_i_same((string) $crossRef->doi, $doi) && is_array($container_titles) &&
-                count($container_titles) === 1 && is_string($container_titles[0] ?? null) &&
-                str_equivalent($container_titles[0], (string) $crossRef->volume_title)) {
+                str_i_same((string) $crossRef->doi, $doi) && is_string($acm_volume_title) &&
+                str_equivalent($acm_volume_title, (string) $crossRef->volume_title)) {
                 $converted_proceedings_journal = convert_acm_proceedings_journal(
-                    $template, $rest_paper_title, $container_titles[0], (string) $crossRef->isbn
+                    $template, $rest_paper_title, $acm_volume_title, (string) $crossRef->isbn
                 );
             }
             $journal_title = $converted_proceedings_journal ? '' : (string) $crossRef->journal_title;
