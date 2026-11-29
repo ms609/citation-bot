@@ -825,8 +825,10 @@ function enrich_declined_crossref_proceedings(Template $template, string $doi, S
         $last = mb_trim((string) $openurl->last_page);
         $pages = $first . ($last !== '' && $last !== $first ? '-' . $last : '');
         // A REST range can supply the missing end page if OpenURL supplies its start.
-        if ($first !== '' && $last === '' && is_array(crossref_proceedings_numeric_pages($rest->page ?? ''))) {
-            $pages = $rest->page;
+        $rest_page = $rest->page ?? '';
+        if ($first !== '' && $last === '' && is_string($rest_page) &&
+            is_array(crossref_proceedings_numeric_pages($rest_page))) {
+            $pages = $rest_page;
         }
         if (is_array(crossref_proceedings_numeric_pages($pages)) && !property_exists($rest, 'article-number')) {
             $template->add_if_new('pages', $pages, 'crossref');

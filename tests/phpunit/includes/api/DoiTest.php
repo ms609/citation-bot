@@ -294,7 +294,7 @@ final class DoiTest extends testBaseClass {
             'REST year conflict' => [['issued' => (object) ['date-parts' => [[2023]]]], '<year>2024</year>', $isbn, '', false],
             'invalid month' => [['issued' => (object) ['date-parts' => [[2024, 99, 1]]]], '', $isbn, '', false],
             'invalid day' => [['issued' => (object) ['date-parts' => [[2024, 2, 30]]]], '', $isbn, '', false],
-            'valid leap day' => [['issued' => (object) ['date-parts' => [[2024, 2, 29]]]], '', $isbn, '', true],
+            'valid REST-only leap day' => [['issued' => (object) ['date-parts' => [[2024, 2, 29]]]], '', $isbn, '', true],
             'valid month precision' => [['issued' => (object) ['date-parts' => [[2024, 2]]]], '', $isbn, '', true],
             'multiple date rows' => [['issued' => (object) ['date-parts' => [[2024], [2025]]]], '', $isbn, '', false],
             'invalid month type' => [['issued' => (object) ['date-parts' => [[2024, '2']]]], '', $isbn, '', false],
@@ -349,7 +349,7 @@ final class DoiTest extends testBaseClass {
             'citation-only matching date and year' => [[], '', $isbn, '|year=2024|date=2024-01-01', true],
             'citation-only future year with existing ISBN' => [[], '', $isbn, '|year=9999|isbn=9780262033848', false],
             'malformed REST date with zero month' => [['issued' => (object) ['date-parts' => [[2024, 0]]]], '', $isbn, '', false],
-            'valid leap day' => [['issued' => (object) ['date-parts' => [[2024, 2, 29]]]], '<year>2024</year>', $isbn, '', true],
+            'valid leap day corroborated by OpenURL' => [['issued' => (object) ['date-parts' => [[2024, 2, 29]]]], '<year>2024</year>', $isbn, '', true],
             'invalid leap day' => [['issued' => (object) ['date-parts' => [[2023, 2, 29]]]], '', $isbn, '', false],
             'nonnumeric REST pages versus numeric XML' => [['page' => 'A10-A15'], '<first_page>10</first_page><last_page>15</last_page>', $isbn, '', false],
             'nonnumeric XML pages versus numeric REST' => [['page' => '10-15'], '<first_page>A10</first_page><last_page>A15</last_page>', $isbn, '', false],
@@ -667,6 +667,10 @@ final class DoiTest extends testBaseClass {
         $template = $this->make_citation('{{cite journal|title=' . $paper . '|journal=' . $volume .
             '|doi=' . $doi . '|last=Example|publisher=Example Press' . $extra . '}}');
         $before = $template->parsed_text();
+        $before_date = $template->get('date');
+        $before_year = $template->get('year');
+        $before_page = $template->get('page');
+        $before_at = $template->get('at');
         enrich_declined_crossref_proceedings($template, $doi, $xml, $rest);
         $this->assertSame('cite journal', $template->wikiname());
         $this->assertSame($paper, $template->get('title'));
@@ -675,7 +679,11 @@ final class DoiTest extends testBaseClass {
         $this->assertSame('Example', $template->get('last'));
         $this->assertSame('Example Press', $template->get('publisher'));
         $this->assertTrue($template->blank(['isbn', 'chapter']));
-        $this->assertSame($year, $template->get('year'));
+        // add_if_new('year', ...) stores a newly imported year in date=.
+        $this->assertSame($year !== '' ? $year : $before_date, $template->get('date'));
+        $this->assertSame($before_year, $template->get('year'));
+        $this->assertSame($before_page, $template->get('page'));
+        $this->assertSame($before_at, $template->get('at'));
         $this->assertSame($pages, $template->get('pages'));
         if ($year === '' && $pages === '') {
             $this->assertSame($before, $template->parsed_text());
