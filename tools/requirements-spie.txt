@@ -1,4 +1,24 @@
 # Maintenance-only dependencies for the offline DBLP/SPIE utilities and tests.
 # Not installed by Citation Bot at runtime.
-lxml==6.1.1
-openpyxl==3.1.5
+#
+# Fully pinned, hash-verified dependency closure for the "Python lint (Ruff)"
+# workflow, installed with pip --require-hashes (required by OpenSSF
+# Scorecard's Pinned-Dependencies check for pipCommand). Target: CPython 3.13,
+# Linux x86_64. Every transitive dependency must be listed here, or the
+# hash-checking install fails. lxml lists its sdist as well as its wheels so
+# the install still works (by building from source) on another platform.
+#
+# To regenerate after a version change:
+#   uv pip compile --generate-hashes --python-version 3.13 \
+#     --python-platform x86_64-manylinux_2_28 <input listing lxml and openpyxl>
+lxml==6.1.1 \
+    --hash=sha256:1d4962d4c66bf830a7e59ed6cfc17d148149898a3aefa8ec6e59763e6e3ed085 \
+    --hash=sha256:762ff394d5bd56da0cf034a23dcce4e13923f15321a2adfa2ac00201dc6d3fca \
+    --hash=sha256:ba96ae44888e0185281e937633a743ea90d5a196c6000f82565ebb0580012d40
+openpyxl==3.1.5 \
+    --hash=sha256:5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2 \
+    --hash=sha256:cf0e3cf56142039133628b5acffe8ef0c12bc902d2aadd3e0fe5878dc08d1050
+# Required by openpyxl.
+et-xmlfile==2.0.0 \
+    --hash=sha256:7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa \
+    --hash=sha256:dab3f4764309081ce75662649be815c4c9081e88f0837825f90fd28317d4da54
