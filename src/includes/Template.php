@@ -1106,6 +1106,59 @@ final class Template
         return true;
     }
 
+    /** @param array{chapter: string, designation: string, title: string, publisher: string, isbn: string, year?: string} $standard */
+    public function apply_verified_standard_atomically(string $doi, array $standard): bool {
+        $original = [];
+        foreach ($this->param as $parameter) {
+            $field = $parameter->param;
+            if ($field === '' || ctype_digit($field) || array_key_exists($field, $original)) {
+                return false;
+            }
+            $original[$field] = $parameter->val;
+        }
+        $working = clone $this;
+        $working->param = array_map(static fn (Parameter $p): Parameter => clone $p, $this->param);
+        $title_is_chapter = crossref_proceedings_titles_match($this->get('title'), $standard['chapter']);
+        $renamed = $title_is_chapter ? ['title' => 'chapter', 'journal' => 'title', 'url' => 'chapter-url',
+            'url-access' => 'chapter-url-access', 'urlaccess' => 'chapter-url-access', 'format' => 'chapter-format'] : [];
+        ob_start();
+        try {
+            apply_crossref_standard($working, $doi, ['chapter' => $standard['chapter'], 'designation' => $standard['designation'],
+                'title' => $standard['title'], 'publisher' => $standard['publisher'], 'isbn' => $standard['isbn']]);
+            if ($working->wikiname() !== 'cite book' ||
+                (!str_i_same($working->get('title'), $standard['designation']) &&
+                    !str_i_same($working->get('title'), $standard['title'])) ||
+                !crossref_proceedings_titles_match($working->get('chapter'), $standard['chapter']) ||
+                ($standard['publisher'] !== '' && !str_equivalent($working->get('publisher'), $standard['publisher'])) ||
+                ($standard['isbn'] !== '' && crossref_proceedings_isbn_key($working->get('isbn')) !==
+                    crossref_proceedings_isbn_key($standard['isbn'])) ||
+                !$working->blank([...WORK_ALIASES, ...ISSUE_ALIASES, 'issn', 'eissn'])) {
+                return false;
+            }
+            foreach ($original as $field => $value) {
+                $destination = $renamed[$field] ?? $field;
+                if (mb_trim($value) !== '' && $working->get3($destination) !== $value) {
+                    // The established IEEE path canonicalizes capitalization of the same designation.
+                    if ($field !== 'journal' || $destination !== 'title' || !str_i_same($value, $working->get3($destination))) {
+                        return false;
+                    }
+                }
+            }
+        } finally {
+            $staged_output = ob_get_clean();
+        }
+        $this->param = $working->param;
+        $this->name = $working->name;
+        $this->used_by_api = $working->used_by_api;
+        $this->mod_names = $working->mod_names;
+        $this->mod_dashes = $working->mod_dashes;
+        $this->mod_na = $working->mod_na;
+        if ($staged_output !== false) {
+            echo $staged_output;
+        }
+        return true;
+    }
+
     /** Stage the new proceedings conversion; commit only if every original value survives. */
     public function convert_verified_proceedings_atomically(string $paper, string $volume_title, string $isbn): bool {
         if ($this->wikiname() !== 'cite journal' || !$this->blank([
