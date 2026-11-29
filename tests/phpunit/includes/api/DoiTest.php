@@ -183,6 +183,569 @@ final class DoiTest extends testBaseClass {
         ];
     }
 
+    public function testCrossRefNewApiParserRejectsNonStringProceedingsTitles(): void {
+        foreach (['"title":[123]', '"subtitle":[true]', '"title":[false]'] as $field) {
+            $this->assertNull(parse_crossref_newapi_response(
+                '{"status":"ok","message":{"type":"proceedings-article",' . $field . '}}'
+            ));
+        }
+        $this->assertNotNull(parse_crossref_newapi_response(
+            '{"status":"ok","message":{"type":"proceedings-article","title":["123"],"subtitle":["Example"]}}'
+        ));
+    }
+
+    /** @param array<string, mixed> $rest_overrides */
+    #[DataProvider('crossrefBookProceedingsCases')]
+    public function testCrossrefBookProceedingsClassification(
+        array $rest_overrides, string $xml_extra, string $xml_isbn, string $citation_extra, bool $verified
+    ): void {
+        $doi = '10.5555/example-proceedings-paper';
+        $paper = 'An Example Numerical Method';
+        $proceedings = 'Proceedings of the Example Conference';
+        $record = new SimpleXMLElement('<query><doi>' . $doi . '</doi><article_title>' . $paper .
+            '</article_title><volume_title>' . $proceedings . '</volume_title><isbn>' . $xml_isbn .
+            '</isbn>' . $xml_extra . '</query>');
+        $rest = (object) array_replace([
+            'DOI' => $doi, 'type' => 'proceedings-article', 'title' => [$paper],
+            'container-title' => [$proceedings], 'ISBN' => ['9780262033848'],
+        ], $rest_overrides);
+        $template = $this->make_citation('{{cite journal|title=' . $paper . '|journal=' . $proceedings .
+            '|doi=' . $doi . $citation_extra . '}}');
+        $original = $template->parsed_text();
+        $result = verified_crossref_book_proceedings($template, $doi, $record, $rest);
+        if ($verified) {
+            $this->assertNotNull($result);
+            $this->assertSame($paper, $result['paper']);
+            $this->assertSame($proceedings, $result['volume']);
+            $this->assertSame('978026203384', crossref_proceedings_isbn_key($result['isbn']));
+        } else {
+            $this->assertNull($result);
+        }
+        $this->assertSame($original, $template->parsed_text());
+    }
+
+    /** @return array<string, array{array<string, mixed>, string, string, string, bool}> */
+    public static function crossrefBookProceedingsCases(): array {
+        $isbn = '9780262033848';
+        return [
+            'verified book proceedings' => [[], '', $isbn, '', true],
+            'REST ISBN null' => [['ISBN' => null], '', $isbn, '', false],
+            'multiple REST ISBNs' => [['ISBN' => ['9798400722783', '978-0-262-03384-8']], '', $isbn, '', true],
+            'ISBN-10 in REST' => [['ISBN' => ['0262033844']], '', $isbn, '', true],
+            'ISBN-10 in OpenURL' => [[], '', '0262033844', '', true],
+            'ISBN-10 in citation' => [[], '', $isbn, '|isbn=0-262-03384-4', true],
+            'journal article' => [['type' => 'journal-article'], '', $isbn, '', false],
+            'whole proceedings volume' => [['type' => 'proceedings'], '', $isbn, '', false],
+            'ordinary book chapter' => [['type' => 'book-chapter'], '', $isbn, '', false],
+            'standard' => [['type' => 'standard'], '', $isbn, '', false],
+            'missing type' => [['type' => null], '', $isbn, '', false],
+            'malformed type' => [['type' => ['proceedings-article']], '', $isbn, '', false],
+            'missing REST DOI' => [['DOI' => null], '', $isbn, '', false],
+            'wrong REST DOI' => [['DOI' => '10.5555/other'], '', $isbn, '', false],
+            'malformed REST DOI' => [['DOI' => ['10.5555/example-proceedings-paper']], '', $isbn, '', false],
+            'duplicate OpenURL DOI' => [[], '<doi>10.5555/other</doi>', $isbn, '', false],
+            'missing REST title' => [['title' => []], '', $isbn, '', false],
+            'different REST paper title' => [['title' => ['Another Paper']], '', $isbn, '', false],
+            'blank REST paper title' => [['title' => [' ']], '', $isbn, '', false],
+            'ambiguous REST paper title' => [['title' => ['An Example Numerical Method', 'Another Paper']], '', $isbn, '', false],
+            'malformed REST paper title' => [['title' => [42]], '', $isbn, '', false],
+            'duplicate OpenURL article title' => [[], '<article_title>Another Paper</article_title>', $isbn, '', false],
+            'different REST container' => [['container-title' => ['Another Symposium']], '', $isbn, '', false],
+            'same paper and container' => [['container-title' => ['An Example Numerical Method']], '', $isbn, '', false],
+            'blank REST container' => [['container-title' => [' ']], '', $isbn, '', false],
+            'malformed container' => [['container-title' => 'Proceedings of the Example Conference'], '', $isbn, '', false],
+            'ambiguous containers' => [['container-title' => ['Series', 'Proceedings of the Example Conference']], '', $isbn, '', false],
+            'duplicate OpenURL volume title' => [[], '<volume_title>Another Symposium</volume_title>', $isbn, '', false],
+            'missing ISBN' => [[], '', '', '', false],
+            'invalid ISBN' => [[], '', '9780262033849', '', false],
+            'blacklisted ISBN-13' => [['ISBN' => ['9780918678072']], '', '9780918678072', '', false],
+            'blacklisted ISBN-10' => [['ISBN' => ['9780918678072']], '', '0918678072', '', false],
+            'blacklisted ISBN with dashes' => [['ISBN' => ['0-918678-07-2']], '', '978-0-918678-07-2', '', false],
+            'blacklisted ISBN with spaces' => [['ISBN' => ['9780918678072']], '', '978 0 918678 07 2', '', false],
+            'duplicate OpenURL ISBN' => [[], '<isbn>9798400722783</isbn>', $isbn, '', false],
+            'conflicting REST ISBN' => [['ISBN' => ['9798400722783']], '', $isbn, '', false],
+            'empty REST ISBN list' => [['ISBN' => []], '', $isbn, '', false],
+            'malformed REST ISBN' => [['ISBN' => '9780262033848'], '', $isbn, '', false],
+            'malformed REST ISBN member' => [['ISBN' => [$isbn, ['9780262033848']]], '', $isbn, '', false],
+            'blacklisted secondary ISBN' => [['ISBN' => [$isbn, '9780918678072']], '', $isbn, '', false],
+            'invalid REST ISBN member' => [['ISBN' => [$isbn, '9780262033849']], '', $isbn, '', false],
+            'associative REST ISBN' => [['ISBN' => ['print' => $isbn]], '', $isbn, '', false],
+            'REST ISSN' => [['ISSN' => ['1234-5679']], '', $isbn, '', false],
+            'REST ISSN type' => [['issn-type' => [['value' => '1234-5679', 'type' => 'print']]], '', $isbn, '', false],
+            'malformed REST ISSN' => [['ISSN' => null], '', $isbn, '', false],
+            'empty REST ISSN lists' => [['ISSN' => [], 'issn-type' => []], '', $isbn, '', true],
+            'OpenURL ISSN' => [[], '<issn>1234-5679</issn>', $isbn, '', false],
+            'OpenURL electronic ISSN' => [[], '<eissn>1234-5679</eissn>', $isbn, '', false],
+            'OpenURL periodical' => [[], '<journal_title>Proceedings of the Example Conference</journal_title>', $isbn, '', false],
+            'REST issue' => [['issue' => '2'], '', $isbn, '', false],
+            'REST issue null' => [['issue' => null], '', $isbn, '', false],
+            'OpenURL issue' => [[], '<issue>2</issue>', $isbn, '', false],
+            'citation ISBN conflict' => [[], '', $isbn, '|isbn=9798400722783', false],
+            'citation ISBN invalid' => [[], '', $isbn, '|isbn=9780262033849', false],
+            'trailing newline ISBN' => [[], '', "9780262033848\n", '', false],
+            'conflicting ISBN alias' => [[], '', $isbn, '|isbn13=9798400722783', false],
+            'citation ISSN' => [[], '', $isbn, '|issn=1234-5679', false],
+            'citation issue' => [[], '', $isbn, '|issue=2', false],
+            'archived citation' => [[], '', $isbn, '|archive-url=https://web.archive.org/web/20240101000000/https://example.org/paper', false],
+            'publication year conflict' => [[], '<year>2024</year>', $isbn, '|year=2019', false],
+            'publication year agrees' => [[], '<year>2024</year>', $isbn, '|year=2024', true],
+            'documented online year' => [['published-online' => (object) ['date-parts' => [[2023]]],
+                'published-print' => (object) ['date-parts' => [[2024]]]], '<year>2024</year>', $isbn, '|year=2023', true],
+            'REST year conflict' => [['issued' => (object) ['date-parts' => [[2023]]]], '<year>2024</year>', $isbn, '', false],
+            'invalid month' => [['issued' => (object) ['date-parts' => [[2024, 99, 1]]]], '', $isbn, '', false],
+            'invalid day' => [['issued' => (object) ['date-parts' => [[2024, 2, 30]]]], '', $isbn, '', false],
+            'valid REST-only leap day' => [['issued' => (object) ['date-parts' => [[2024, 2, 29]]]], '', $isbn, '', true],
+            'valid month precision' => [['issued' => (object) ['date-parts' => [[2024, 2]]]], '', $isbn, '', true],
+            'multiple date rows' => [['issued' => (object) ['date-parts' => [[2024], [2025]]]], '', $isbn, '', false],
+            'invalid month type' => [['issued' => (object) ['date-parts' => [[2024, '2']]]], '', $isbn, '', false],
+            'widely separated publication years' => [['published-online' => (object) ['date-parts' => [[1994]]],
+                'published-print' => (object) ['date-parts' => [[2024]]]], '<year>2024</year>', $isbn, '|year=1994', false],
+            'REST-only pre-ISBN year' => [['issued' => (object) ['date-parts' => [[1955]]]], '', $isbn, '', false],
+            'citation-only pre-ISBN year' => [[], '', $isbn, '|year=1955', false],
+            'malformed year' => [['issued' => (object) ['date-parts' => [[true]]]], '', $isbn, '', false],
+            'series conflict' => [[], '<series_title>Example Series</series_title>', $isbn, '|series=Unrelated Series', false],
+            'series agreement' => [[], '<series_title>Example Series</series_title>', $isbn, '|series=Example Series', true],
+            'duplicate XML series' => [[], '<series_title>A</series_title><series_title>B</series_title>', $isbn, '', false],
+            'pre-ISBN publication year' => [[], '<year>1955</year>', $isbn, '', false],
+            'future publication year' => [[], '<year>9999</year>', $isbn, '', false],
+            'conflicting API page ranges' => [['page' => '50-60'], '<first_page>10</first_page><last_page>15</last_page>', $isbn, '', false],
+            'conflicting citation page ranges' => [[], '<first_page>10</first_page><last_page>15</last_page>', $isbn, '|pages=50–60', false],
+            'matching citation page ranges' => [['page' => '10-15'], '<first_page>10</first_page><last_page>15</last_page>', $isbn, '|pages=10–15', true],
+            'contained page range' => [['page' => '10-15'], '<first_page>10</first_page><last_page>15</last_page>', $isbn, '|pages=11–12', true],
+            'outside single page' => [[], '<first_page>10</first_page><last_page>15</last_page>', $isbn, '|page=90', false],
+            'reversed page ranges' => [['page' => '15-10'], '<first_page>15</first_page><last_page>10</last_page>', $isbn, '', false],
+            'reversed citation range' => [[], '<first_page>10</first_page><last_page>15</last_page>', $isbn, '|pages=12–11', false],
+            'first-page-only corroborated by REST' => [['page' => '10-15'], '<first_page>10</first_page>', $isbn, '|page=12', true],
+            'first-page-only disagreement' => [['page' => '11-15'], '<first_page>10</first_page>', $isbn, '', false],
+            'last-page-only invalid' => [[], '<last_page>15</last_page>', $isbn, '', false],
+            'overflow page range' => [['page' => '10-99999999999999999999999'], '', $isbn, '', false],
+            'single page pin cite' => [[], '<first_page>10</first_page><last_page>15</last_page>', $isbn, '|page=12', true],
+            'REST article number' => [['article-number' => '12345'], '', $isbn, '', false],
+            'existing article number' => [[], '', $isbn, '|article-number=12345', false],
+            'unverified subtitle' => [['subtitle' => ['A different paper']], '', $isbn, '', false],
+            'valid ISBN type' => [['isbn-type' => [(object) ['value' => $isbn, 'type' => 'print']]], '', $isbn, '', true],
+            'conflicting ISBN type' => [['isbn-type' => [(object) ['value' => '9798400722783', 'type' => 'print']]], '', $isbn, '', false],
+            'malformed ISBN type' => [['isbn-type' => [(object) ['value' => $isbn, 'type' => true]]], '', $isbn, '', false],
+            'translated title' => [[], '', $isbn, '|trans-title=Another title', false],
+            'script title' => [[], '', $isbn, '|script-title=ja:Example', false],
+            'script journal' => [[], '', $isbn, '|script-journal=ja:Example', false],
+            'conference URL' => [[], '', $isbn, '|conference-url=https://example.org/event', false],
+            'malformed REST volume' => [['volume' => ['1']], '', $isbn, '', false],
+            'null REST volume' => [['volume' => null], '', $isbn, '', false],
+            'non-numeric REST volume' => [['volume' => 'One'], '', $isbn, '', false],
+            'non-numeric OpenURL volume' => [[], '<volume>One</volume>', $isbn, '', false],
+            'zero volume' => [['volume' => 0], '<volume>0</volume>', $isbn, '', false],
+            'overflow volume' => [[], '<volume>99999999999999999999999</volume>', $isbn, '', false],
+            'duplicate OpenURL volume' => [[], '<volume>1</volume><volume>2</volume>', $isbn, '', false],
+            'different API volumes' => [['volume' => '2'], '<volume>1</volume>', $isbn, '', false],
+            'different citation volume' => [[], '<volume>1</volume>', $isbn, '|volume=2', false],
+            'unverified citation volume' => [[], '', $isbn, '|volume=2', false],
+            'REST-only volume' => [['volume' => '1'], '', $isbn, '', false],
+            'matching volumes' => [['volume' => '1'], '<volume>1</volume>', $isbn, '|volume=1', true],
+            'integer REST volume' => [['volume' => 1], '<volume>1</volume>', $isbn, '', true],
+            'OpenURL-only volume' => [[], '<volume>1</volume>', $isbn, '|volume=1', true],
+            'citation-only contradictory dates' => [[], '', $isbn, '|year=2020|date=2024', false],
+            'citation-only adjacent dates not documented' => [[], '', $isbn, '|year=2023|date=2024', false],
+            'citation-only matching date and year' => [[], '', $isbn, '|year=2024|date=2024-01-01', true],
+            'citation-only future year with existing ISBN' => [[], '', $isbn, '|year=9999|isbn=9780262033848', false],
+            'malformed REST date with zero month' => [['issued' => (object) ['date-parts' => [[2024, 0]]]], '', $isbn, '', false],
+            'valid leap day corroborated by OpenURL' => [['issued' => (object) ['date-parts' => [[2024, 2, 29]]]], '<year>2024</year>', $isbn, '', true],
+            'invalid leap day' => [['issued' => (object) ['date-parts' => [[2023, 2, 29]]]], '', $isbn, '', false],
+            'nonnumeric REST pages versus numeric XML' => [['page' => 'A10-A15'], '<first_page>10</first_page><last_page>15</last_page>', $isbn, '', false],
+            'nonnumeric XML pages versus numeric REST' => [['page' => '10-15'], '<first_page>A10</first_page><last_page>A15</last_page>', $isbn, '', false],
+            'unhandled alphanumeric pages on both APIs' => [['page' => 'A10-A15'], '<first_page>A10</first_page><last_page>A15</last_page>', $isbn, '', false],
+            'nonnumeric citation locator' => [[], '<first_page>10</first_page><last_page>15</last_page>', $isbn, '|pages=A10–A15', false],
+            'pin cite before XML first page' => [[], '<first_page>10</first_page>', $isbn, '|page=9', false],
+            'pin cite at XML first page' => [[], '<first_page>10</first_page>', $isbn, '|page=10', true],
+            'pin cite after XML first page with unknown end' => [[], '<first_page>10</first_page>', $isbn, '|page=15', true],
+            'REST only page range contains pin cite' => [['page' => '10-15'], '', $isbn, '|page=12', true],
+            'REST only page range excludes pin cite' => [['page' => '10-15'], '', $isbn, '|page=16', false],
+            'duplicate XML first page' => [[], '<first_page>10</first_page><first_page>11</first_page>', $isbn, '', false],
+            'duplicate XML last page' => [[], '<first_page>10</first_page><last_page>15</last_page><last_page>16</last_page>', $isbn, '', false],
+            'malformed REST page list' => [['page' => ['10-15']], '', $isbn, '', false],
+            'explicit null REST page' => [['page' => null], '', $isbn, '', false],
+            'duplicate identical ISBN type' => [['isbn-type' => [(object) ['value' => $isbn, 'type' => 'print'], (object) ['value' => $isbn, 'type' => 'print']]], '', $isbn, '', true],
+            'contradictory equivalent ISBN types' => [['isbn-type' => [(object) ['value' => $isbn, 'type' => 'print'], (object) ['value' => '0262033844', 'type' => 'electronic']]], '', $isbn, '', false],
+            'blacklisted typed ISBN without REST ISBN list' => [['isbn-type' => [(object) ['value' => '9780918678072', 'type' => 'print']]], '', $isbn, '', false],
+            'duplicate equivalent REST ISBNs' => [['ISBN' => [$isbn, '0262033844']], '', $isbn, '', true],
+            'malformed REST ISBN boolean' => [['ISBN' => [true]], '', $isbn, '', false],
+        ];
+    }
+
+    #[DataProvider('crossrefBookProceedingsCitationConflicts')]
+    public function testCrossrefBookProceedingsCitationConflict(string $field, string $value, bool $verified): void {
+        $doi = '10.5555/example-proceedings-paper';
+        $paper = 'An Example Numerical Method';
+        $proceedings = 'Proceedings of the Example Conference';
+        $record = new SimpleXMLElement('<query><doi>' . $doi . '</doi><article_title>' . $paper .
+            '</article_title><volume_title>' . $proceedings . '</volume_title><isbn>9780262033848</isbn>' .
+            '<volume>7</volume></query>');
+        $rest = (object) ['DOI' => $doi, 'type' => 'proceedings-article', 'title' => [$paper],
+            'container-title' => [$proceedings], 'ISBN' => ['9780262033848'], 'volume' => 7];
+        $template = $this->make_citation('{{cite journal|title=' . $paper . '|journal=' . $proceedings . '|doi=' . $doi . '}}');
+        $template->set($field, $value);
+        $original = $template->parsed_text();
+        if ($verified) {
+            $this->assertNotNull(verified_crossref_book_proceedings($template, $doi, $record, $rest));
+        } else {
+            $this->assertNull(verified_crossref_book_proceedings($template, $doi, $record, $rest));
+        }
+        $this->assertSame($original, $template->parsed_text());
+    }
+
+    /** @return array<string, array{string, string, bool}> */
+    public static function crossrefBookProceedingsCitationConflicts(): array {
+        return [
+            'different template DOI' => ['doi', '10.5555/other', false],
+            'different cited paper' => ['title', 'An Unrelated Paper', false],
+            'different cited conference' => ['journal', 'Proceedings of Another Conference', false],
+            'generic series instead of volume title' => ['journal', 'Lecture Notes in Computer Science', false],
+            'matching placeholder volume' => ['CITATION_BOT_PLACEHOLDER_volume', '7', true],
+            'conflicting placeholder volume' => ['CITATION_BOT_PLACEHOLDER_volume', '8', false],
+            'placeholder issue' => ['CITATION_BOT_PLACEHOLDER_issue', '2', false],
+        ];
+    }
+
+    #[DataProvider('crossrefBookProceedingsTitleCases')]
+    public function testCrossrefBookProceedingsTitles(string $paper, string $proceedings, bool $verified): void {
+        $doi = '10.5555/example-proceedings-paper';
+        $record = new SimpleXMLElement('<query><doi>' . $doi . '</doi><article_title>' . $paper .
+            '</article_title><volume_title>' . $proceedings . '</volume_title><isbn>9780262033848</isbn></query>');
+        $rest = (object) ['DOI' => $doi, 'type' => 'proceedings-article', 'title' => [$paper],
+            'container-title' => [$proceedings], 'ISBN' => ['9780262033848']];
+        $template = $this->make_citation('{{cite journal|title=' . $paper . '|journal=' . $proceedings . '|doi=' . $doi . '}}');
+        $original = $template->parsed_text();
+        $result = verified_crossref_book_proceedings($template, $doi, $record, $rest);
+        $this->assertSame($verified, $result !== null);
+        $this->assertSame($original, $template->parsed_text());
+    }
+
+    /** @return array<string, array{string, string, bool}> */
+    public static function crossrefBookProceedingsTitleCases(): array {
+        return [
+            'valid titles' => ['An Example Numerical Method', 'Proceedings of the Example Conference', true],
+            'paper is access error' => ['Page not found', 'Proceedings of the Example Conference', false],
+            'volume is access error' => ['An Example Numerical Method', 'Page not found', false],
+            'paper is generic' => ['No Title', 'Proceedings of the Example Conference', false],
+            'volume is generic' => ['An Example Numerical Method', 'No Title', false],
+            'paper is CMS token' => ['[node:title]', 'Proceedings of the Example Conference', false],
+            'volume is CMS token' => ['An Example Numerical Method', '[site:name]', false],
+            'volume is error 404' => ['An Example Numerical Method', '404 Not Found', false],
+            'paper is forbidden' => ['403 Forbidden', 'Proceedings of the Example Conference', false],
+            'volume is access challenge' => ['An Example Numerical Method', 'Just a moment', false],
+            'paper is None' => ['None', 'Proceedings of the Example Conference', false],
+            'encoded CMS paper token' => ['&#91;node:title&#93;', 'Proceedings of the Example Conference', false],
+            'encoded CMS volume token' => ['An Example Numerical Method', '&#91;site:name&#93;', false],
+            'volume is known access gate' => ['An Example Numerical Method', 'Checking your browser', false],
+        ];
+    }
+
+    public function testCrossrefBookProceedingsWithoutRestIsbn(): void {
+        $doi = '10.5555/example-proceedings-paper';
+        $record = new SimpleXMLElement('<query><doi>' . $doi . '</doi><article_title>Example Paper</article_title>' .
+            '<volume_title>Example Proceedings</volume_title><isbn>9780262033848</isbn></query>');
+        $rest = (object) ['DOI' => $doi, 'type' => 'proceedings-article', 'title' => ['Example Paper'],
+            'container-title' => ['Example Proceedings']];
+        $template = $this->make_citation('{{cite journal|title=Example Paper|journal=Example Proceedings|doi=' . $doi . '}}');
+        $this->assertNotNull(verified_crossref_book_proceedings($template, $doi, $record, $rest));
+    }
+
+    #[DataProvider('crossrefBookProceedingsIntegrationCases')]
+    public function testCrossrefBookProceedingsConversion(string $doi, string $extra, string $type, bool $convert): void {
+        // Synthetic metadata under representative publisher namespaces; no network.
+        $paper = 'An Example Numerical Method';
+        $proceedings = 'Proceedings of the Example Conference';
+        $record = new SimpleXMLElement('<query><doi>' . $doi . '</doi><article_title>' . $paper .
+            '</article_title><volume_title>' . $proceedings . '</volume_title><isbn>9780262033848</isbn>' .
+            '<year>2024</year><first_page>10</first_page><last_page>15</last_page></query>');
+        $rest = (object) ['DOI' => $doi, 'type' => $type, 'title' => [$paper],
+            'container-title' => [$proceedings], 'ISBN' => ['9780262033848']];
+        $citation = '{{cite journal|title=' . $paper . '|journal=' . $proceedings . '|doi=' . $doi .
+            '|last=Example|pages=10–15|date=2024|publisher=Example Press' . $extra . '}}';
+        $this->with_function_stubs([
+            'doi_works' => true,
+            'doi_active' => true,
+            'bot_curl_exec' => '',
+            'curl_exec' => false,
+            'sleep' => 0,
+            'query_crossref' => $record,
+            'query_crossref_newapi' => $rest,
+        ], function () use ($citation, $convert, $paper, $proceedings, $doi): void {
+            $template = $this->make_citation($citation);
+            expand_by_doi($template, true);
+            $this->assertSame($convert ? 'cite book' : 'cite journal', $template->wikiname());
+            $this->assertSame($convert ? $proceedings : $paper, $template->get('title'));
+            $this->assertSame($convert ? $paper : '', $template->get('chapter'));
+            $this->assertSame($convert ? '' : $proceedings, $template->get('journal'));
+            $this->assertSame($doi, $template->get('doi'));
+            $this->assertSame('10–15', $template->get('pages'));
+            $this->assertSame('Example', $template->get('last'));
+            $this->assertSame('Example Press', $template->get('publisher'));
+            if (!$convert && !str_contains($citation, '|isbn=')) {
+                $this->assertTrue($template->blank('isbn'));
+            }
+            if ($convert) {
+                $this->assertSame('2024', $template->get('date'));
+                $this->assertSame('978026203384', crossref_proceedings_isbn_key($template->get('isbn')));
+                $updated = $template->parsed_text();
+                $again = $this->make_citation($updated);
+                expand_by_doi($again, true);
+                $this->assertSame($updated, $again->parsed_text());
+            }
+        });
+    }
+
+    /** @return array<string, array{string, string, string, bool}> */
+    public static function crossrefBookProceedingsIntegrationCases(): array {
+        $doi = '10.5555/example-proceedings-paper';
+        return [
+            'unknown prefix' => [$doi, '', 'proceedings-article', true],
+            'IEEE' => ['10.1109/EXAMPLE.2024.1234567', '', 'proceedings-article', true],
+            'Springer' => ['10.1007/978-3-031-00000-0_1', '', 'proceedings-article', true],
+            'SIAM' => ['10.1137/1.9781611970000.1', '', 'proceedings-article', true],
+            'ASME' => ['10.1115/EXAMPLE2024-12345', '', 'proceedings-article', true],
+            'AIAA' => ['10.2514/6.2024-1234', '', 'proceedings-article', true],
+            'SAE' => ['10.4271/2024-01-1234', '', 'proceedings-article', true],
+            'existing ISBN-10' => [$doi, '|isbn=0-262-03384-4', 'proceedings-article', true],
+            'existing conflicting ISBN' => [$doi, '|isbn=9798400722783', 'proceedings-article', false],
+            'citation issue' => [$doi, '|issue=2', 'proceedings-article', false],
+            'citation ISSN' => [$doi, '|issn=1234-5679', 'proceedings-article', false],
+            'archived source' => [$doi, '|url=https://example.org/paper|archive-url=https://web.archive.org/web/20240101000000/https://example.org/paper|archive-date=2024-01-01', 'proceedings-article', false],
+            'journal article' => [$doi, '', 'journal-article', false],
+            'whole proceedings' => [$doi, '', 'proceedings', false],
+            'book chapter' => [$doi, '', 'book-chapter', false],
+        ];
+    }
+
+    public function testCrossrefBookProceedingsPlaceholderConversion(): void {
+        $doi = '10.5555/example-proceedings-paper';
+        $paper = 'An Example Numerical Method';
+        $proceedings = 'Proceedings of the Example Conference';
+        $record = new SimpleXMLElement('<query><doi>' . $doi . '</doi><article_title>' . $paper .
+            '</article_title><volume_title>' . $proceedings . '</volume_title><isbn>9780262033848</isbn>' .
+            '<year>2024</year><first_page>10</first_page><last_page>15</last_page></query>');
+        $this->with_function_stubs([
+            'doi_works' => true, 'doi_active' => true, 'bot_curl_exec' => '', 'curl_exec' => false, 'sleep' => 0,
+            'query_crossref' => $record,
+            'query_crossref_newapi' => (object) ['DOI' => $doi, 'type' => 'proceedings-article',
+                'title' => [$paper], 'container-title' => [$proceedings], 'ISBN' => ['9780262033848']],
+        ], function () use ($doi, $paper, $proceedings): void {
+            $template = $this->make_citation('{{cite journal|title=' . $paper . '|journal=' . $proceedings . '|doi=' . $doi . '}}');
+            $template->rename('title', 'CITATION_BOT_PLACEHOLDER_title');
+            $template->rename('journal', 'CITATION_BOT_PLACEHOLDER_journal');
+            expand_by_doi($template, true);
+            $this->assertSame('cite book', $template->wikiname());
+            $this->assertSame($proceedings, $template->get('title'));
+            $this->assertSame($paper, $template->get('chapter'));
+            $this->assertStringNotContainsString('CITATION_BOT_PLACEHOLDER', $template->parsed_text());
+
+            $source = '{{cite journal|title=' . $paper . '|journal=' . $proceedings . '|doi=' . $doi . '}}';
+            $processed = $this->process_citation($source);
+            $this->assertSame('cite book', $processed->wikiname());
+            $this->assertSame($paper, $processed->get('chapter'));
+            $this->assertSame($proceedings, $processed->get('title'));
+            $this->assertStringNotContainsString('CITATION_BOT_PLACEHOLDER', $processed->parsed_text());
+            $updated = $processed->parsed_text();
+            $this->assertSame($updated, $this->process_citation($updated)->parsed_text());
+        });
+    }
+
+    #[DataProvider('crossrefBookProceedingsAtomicCases')]
+    public function testCrossrefBookProceedingsAtomicConversion(string $extra, bool $expected): void {
+        $paper = 'An Example Numerical Method';
+        $volume = 'Proceedings of the Example Conference';
+        $doi = '10.5555/example-proceedings-paper';
+        $template = $this->make_citation('{{cite journal|title=' . $paper . '|journal=' . $volume .
+            '|doi=' . $doi . '|last=Example|pages=10–15' . $extra . '}}');
+        $before = $template->parsed_text();
+        $this->assertSame($expected, $template->convert_verified_proceedings_atomically($paper, $volume, '9780262033848'));
+        if (!$expected) {
+            $this->assertSame($before, $template->parsed_text());
+            return;
+        }
+        $this->assertSame('cite book', $template->wikiname());
+        $this->assertSame($volume, $template->get('title'));
+        $this->assertSame($paper, $template->get('chapter'));
+        $this->assertSame($doi, $template->get('doi'));
+        $this->assertSame('Example', $template->get('last'));
+        $this->assertSame('10–15', $template->get('pages'));
+        $this->assertSame('978026203384', crossref_proceedings_isbn_key($template->get('isbn')));
+    }
+
+    /** @return array<string, array{string, bool}> */
+    public static function crossrefBookProceedingsAtomicCases(): array {
+        return [
+            'ordinary citation' => ['|year=2024', true],
+            'protected title' => ['|trans-title=Other title', false],
+            'ISBN addition rejected after rename' => ['|year=1955', false],
+            'archive must stay attached' => ['|url=https://example.org/paper|archive-url=https://web.archive.org/web/20240101000000/https://example.org/paper|archive-date=2024-01-01', false],
+            'existing conflicting ISBN' => ['|isbn=9798400722783', false],
+            'periodical issue' => ['|issue=2', false],
+            'periodical ISSN' => ['|issn=1234-5679', false],
+        ];
+    }
+
+    public function testCrossrefBookProceedingsPunctuationDoesNotCollapse(): void {
+        $this->assertFalse(crossref_proceedings_titles_match('A-B', 'AB'));
+        $this->assertFalse(crossref_proceedings_titles_match('Part II', 'Part III'));
+        $this->assertTrue(crossref_proceedings_titles_match('A  Paper', 'A Paper'));
+        $this->assertFalse(crossref_proceedings_titles_match('CO oxidation', 'Co oxidation'));
+        $this->assertFalse(crossref_proceedings_titles_match('Measurement of x', 'Measurement of X'));
+        $this->assertFalse(crossref_proceedings_titles_match('A Paper', 'a paper'));
+    }
+
+    public function testCrossrefBookProceedingsDeclineStillAddsLocators(): void {
+        $doi = '10.5555/example-proceedings-paper';
+        $paper = 'An Example Numerical Method';
+        $volume = 'Proceedings of the Example Conference';
+        $xml = new SimpleXMLElement('<query><doi>' . $doi . '</doi><article_title>' . $paper .
+            '</article_title><volume_title>' . $volume . '</volume_title><year>2024</year>' .
+            '<first_page>10</first_page><last_page>15</last_page></query>');
+        $rest = (object) ['DOI' => $doi, 'type' => 'proceedings-article', 'title' => [$paper],
+            'container-title' => [$volume], 'page' => '10-15'];
+        $this->with_function_stubs([
+            'doi_works' => true, 'doi_active' => true, 'bot_curl_exec' => '', 'curl_exec' => false, 'sleep' => 0,
+            'query_crossref' => $xml, 'query_crossref_newapi' => $rest,
+        ], function () use ($doi, $paper, $volume): void {
+            $template = $this->make_citation('{{cite journal|title=' . $paper . '|journal=' . $volume . '|doi=' . $doi . '}}');
+            expand_by_doi($template, true);
+            $this->assertSame('cite journal', $template->wikiname());
+            $this->assertSame($paper, $template->get('title'));
+            $this->assertSame($volume, $template->get('journal'));
+            $this->assertTrue($template->blank(['isbn', 'chapter']));
+            $this->assertSame('2024', $template->year());
+            $this->assertSame('10–15', $template->get('pages'));
+        });
+    }
+
+    public function testCrossrefBookProceedingsDeclineWithWrongDoiDoesNotEnrich(): void {
+        $doi = '10.5555/example-proceedings-paper';
+        $paper = 'An Example Numerical Method';
+        $volume = 'Proceedings of the Example Conference';
+        $xml = new SimpleXMLElement('<query><doi>' . $doi . '</doi><article_title>' . $paper .
+            '</article_title><volume_title>' . $volume . '</volume_title><year>2024</year>' .
+            '<first_page>10</first_page><last_page>15</last_page></query>');
+        $rest = (object) ['DOI' => '10.5555/wrong', 'type' => 'proceedings-article', 'title' => [$paper],
+            'container-title' => [$volume]];
+        $template = $this->make_citation('{{cite journal|title=' . $paper . '|journal=' . $volume . '|doi=' . $doi . '}}');
+        $before = $template->parsed_text();
+        enrich_declined_crossref_proceedings($template, $doi, $xml, $rest);
+        $this->assertSame($before, $template->parsed_text());
+    }
+
+    public function testCrossrefBookProceedingsJournalConflictGuardStillRuns(): void {
+        $doi = '10.5555/example-proceedings-paper';
+        $paper = 'An Example Numerical Method';
+        $volume = 'Proceedings of the Example Conference';
+        $xml = new SimpleXMLElement('<query><doi>' . $doi . '</doi><article_title>' . $paper .
+            '</article_title><volume_title>' . $volume . '</volume_title><isbn>9780262033848</isbn></query>');
+        $rest = (object) ['DOI' => $doi, 'type' => 'journal-article', 'title' => [$paper],
+            'container-title' => ['Unrelated Journal']];
+        $this->with_function_stubs([
+            'doi_works' => true, 'doi_active' => true, 'bot_curl_exec' => '', 'curl_exec' => false, 'sleep' => 0,
+            'query_crossref' => $xml, 'query_crossref_newapi' => $rest,
+        ], function () use ($doi, $paper, $volume): void {
+            $template = $this->make_citation('{{cite journal|title=' . $paper . '|journal=' . $volume .
+                '|conference=Example Conference|doi=' . $doi . '}}');
+            expand_by_doi($template, true);
+            $this->assertSame($doi, $template->conflicting_journal_doi);
+            $this->assertSame('cite journal', $template->wikiname());
+            $this->assertTrue($template->blank('isbn'));
+        });
+    }
+
+    /** @param array<string, mixed> $overrides */
+    #[DataProvider('crossrefBookProceedingsFallbackCases')]
+    public function testCrossrefBookProceedingsFallbackSafety(array $overrides, string $xml_fields, string $extra, string $year, string $pages): void {
+        $doi = '10.5555/example-proceedings-paper';
+        $paper = 'An Example Numerical Method';
+        $volume = 'Proceedings of the Example Conference';
+        $xml = new SimpleXMLElement('<query><doi>' . $doi . '</doi><article_title>' . $paper .
+            '</article_title><volume_title>' . $volume . '</volume_title>' . $xml_fields . '</query>');
+        $rest = (object) array_replace(['DOI' => $doi, 'type' => 'proceedings-article',
+            'title' => [$paper], 'container-title' => [$volume]], $overrides);
+        $template = $this->make_citation('{{cite journal|title=' . $paper . '|journal=' . $volume .
+            '|doi=' . $doi . '|last=Example|publisher=Example Press' . $extra . '}}');
+        $before = $template->parsed_text();
+        $before_date = $template->get('date');
+        $before_year = $template->get('year');
+        $before_page = $template->get('page');
+        $before_at = $template->get('at');
+        enrich_declined_crossref_proceedings($template, $doi, $xml, $rest);
+        $this->assertSame('cite journal', $template->wikiname());
+        $this->assertSame($paper, $template->get('title'));
+        $this->assertSame($volume, $template->get('journal'));
+        $this->assertSame($doi, $template->get('doi'));
+        $this->assertSame('Example', $template->get('last'));
+        $this->assertSame('Example Press', $template->get('publisher'));
+        $this->assertTrue($template->blank(['isbn', 'chapter']));
+        // add_if_new('year', ...) stores a newly imported year in date=.
+        $this->assertSame($year !== '' ? $year : $before_date, $template->get('date'));
+        $this->assertSame($before_year, $template->get('year'));
+        $this->assertSame($before_page, $template->get('page'));
+        $this->assertSame($before_at, $template->get('at'));
+        $this->assertSame($pages, $template->get('pages'));
+        if ($year === '' && $pages === '') {
+            $this->assertSame($before, $template->parsed_text());
+        }
+        $updated = $template->parsed_text();
+        enrich_declined_crossref_proceedings($template, $doi, $xml, $rest);
+        $this->assertSame($updated, $template->parsed_text());
+    }
+
+    /** @return array<string, array{array<string, mixed>, string, string, string, string}> */
+    public static function crossrefBookProceedingsFallbackCases(): array {
+        $xml = '<year>2024</year><first_page>10</first_page><last_page>15</last_page>';
+        return [
+            'normal fallback' => [['page' => '10-15'], $xml, '', '2024', '10–15'],
+            'wrong DOI' => [['DOI' => '10.5555/wrong'], $xml, '', '', ''],
+            'wrong title' => [['title' => ['Other paper']], $xml, '', '', ''],
+            'wrong container' => [['container-title' => ['Other conference']], $xml, '', '', ''],
+            'wrong type' => [['type' => 'journal-article'], $xml, '', '', ''],
+            'reversed XML range' => [[], '<year>2024</year><first_page>15</first_page><last_page>10</last_page>', '', '', ''],
+            'conflicting REST range' => [['page' => '11-15'], $xml, '', '', ''],
+            'nonnumeric REST pages' => [['page' => 'A10-A15'], $xml, '', '', ''],
+            'malformed REST date' => [['issued' => (object) ['date-parts' => [[2024, 13]]]], $xml, '', '', ''],
+            'article number never becomes pages' => [['article-number' => '42'], $xml, '', '2024', ''],
+            'preserve page alias' => [[], $xml, '|page=12', '2024', ''],
+            'preserve date alias' => [[], $xml, '|date=2024', '', '10–15'],
+            'preserve at locator' => [[], $xml, '|at=Section 2', '2024', ''],
+            'complete range from REST' => [['page' => '10-15'], '<first_page>10</first_page>', '', '', '10–15'],
+            'no metadata' => [[], '', '', '', ''],
+        ];
+    }
+
+    public function testCrossrefBookProceedingsRollbackPreservesAsin(): void {
+        $paper = 'An Example Numerical Method';
+        $volume = 'Proceedings of the Example Conference';
+        $template = $this->make_citation('{{cite journal|title=' . $paper . '|journal=' . $volume .
+            '|doi=10.5555/example-proceedings-paper|year=2024|asin=B012345678}}');
+        $before = $template->parsed_text();
+        // Adding an ISBN normally removes ASIN; the transaction must not lose it.
+        $this->assertFalse($template->convert_verified_proceedings_atomically($paper, $volume, '9780262033848'));
+        $this->assertSame($before, $template->parsed_text());
+        $this->assertSame('B012345678', $template->get('asin'));
+    }
+
+    public function testCrossrefBookProceedingsUrlMetadataSurvives(): void {
+        $paper = 'An Example Numerical Method';
+        $volume = 'Proceedings of the Example Conference';
+        $url = 'https://example.org/paper.pdf';
+        $template = $this->make_citation('{{cite journal|title=' . $paper . '|journal=' . $volume .
+            '|doi=10.5555/example-proceedings-paper|year=2024|url=' . $url . '|url-access=free|format=PDF}}');
+        $before = $template->parsed_text();
+        // A conservative refusal is acceptable, but a successful conversion must preserve all three values.
+        if ($template->convert_verified_proceedings_atomically($paper, $volume, '9780262033848')) {
+            $this->assertSame('cite book', $template->wikiname());
+            $this->assertSame($url, $template->get('chapter-url'));
+            $this->assertSame('free', $template->get('chapter-url-access'));
+            $this->assertSame('PDF', $template->get('chapter-format'));
+            $this->assertTrue($template->blank(['url', 'url-access', 'format']));
+        } else {
+            $this->assertSame($before, $template->parsed_text());
+        }
+    }
+
     public function testAcmJournalArticleKeepsItsPeriodical(): void {
         $doi = '10.1145/358589.358596';
         $title = 'Improving computer program readability to aid modification';

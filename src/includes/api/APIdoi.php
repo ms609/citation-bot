@@ -217,6 +217,24 @@ function expand_by_doi(Template $template, bool $force = false): void {
                 report_warning("Journal DOI does not match the cited proceedings: " . doi_link($doi));
                 return;
             }
+            if ($template->wikiname() === 'cite journal' && !$is_spie_doi && !ieee_standard_doi($doi) &&
+                mb_stripos($doi, '10.1145/') !== 0 &&
+                ($template->has('journal') || $template->has('CITATION_BOT_PLACEHOLDER_journal')) &&
+                ($template->has('title') || $template->has('CITATION_BOT_PLACEHOLDER_title')) &&
+                ((isset($crossRef->volume_title) && isset($crossRef->isbn) && !isset($crossRef->journal_title)) ||
+                    ($crossref_type === 'proceedings-article' && (isset($crossRef->volume_title) || isset($crossRef->isbn))))) {
+                $verified = verified_crossref_book_proceedings($template, $doi, $crossRef, $crossRefNewAPI);
+                if ($verified === null || !$template->convert_verified_proceedings_atomically(
+                    $verified['paper'], $verified['volume'], $verified['isbn']
+                )) {
+                    // Only fill independently checked missing locators. Never import
+                    // book fields (especially ISBN) into a remaining periodical.
+                    enrich_declined_crossref_proceedings($template, $doi, $crossRef, $crossRefNewAPI);
+                    return;
+                }
+                $converted_proceedings_journal = true;
+                $journal_title = '';
+            }
             if (isCrossRefReviewConfusion($template, $crossRefNewAPI, $doi)) {
                 report_info("Book review confusion rejected for doi:" . doi_link($doi) . " — not adding journal metadata to book citation");
                 return;
@@ -460,6 +478,362 @@ function apply_ieee_standard(Template $template, string $doi, array $standard): 
     }
     $template->add_if_new('publisher', $standard['publisher'], 'crossref');
     $template->add_if_new('isbn', $standard['isbn'], 'crossref');
+}
+
+/** A valid ISBN-10 and its ISBN-13 equivalent share the same 12-digit key. */
+function crossref_proceedings_isbn_key(string $isbn): string {
+    $digits = str_replace(['–', '—', '−', '‐', '-', '‒', '―', ' '], '', $isbn);
+    $digits = mb_strtoupper($digits);
+    if (preg_match('~\A(?:[0-9]{9}[0-9X]|[0-9]{13})\z~D', $digits) !== 1 || !isbn_valid($digits)) {
+        return '';
+    }
+    if (mb_strlen($digits) === 10) {
+        return '978' . mb_substr($digits, 0, 9);
+    }
+    return mb_substr($digits, 0, 12);
+}
+
+/**
+ * Confirm that both representations and the citation identify the same paper
+ * and proceedings volume before either conversion or limited enrichment.
+ * @return array{paper: string, volume: string}|null
+ */
+function crossref_proceedings_identity(Template $template, string $doi, SimpleXMLElement $openurl, object $rest): ?array {
+    if ($doi === '' || !str_i_same($template->get_without_comments_and_placeholders('doi'), $doi) ||
+        ($rest->type ?? null) !== 'proceedings-article' ||
+        !is_string($rest->DOI ?? null) || !str_i_same($rest->DOI, $doi) ||
+        count($openurl->doi) !== 1 || !str_i_same((string) $openurl->doi, $doi) ||
+        count($openurl->article_title) !== 1 || count($openurl->volume_title) !== 1 ||
+        (property_exists($rest, 'subtitle') && $rest->subtitle !== [])) {
+        return null;
+    }
+    $titles = $rest->title ?? null;
+    $containers = $rest->{'container-title'} ?? null;
+    if (!is_array($titles) || count($titles) !== 1 || !is_string($titles[0] ?? null) ||
+        !is_array($containers) || count($containers) !== 1 || !is_string($containers[0] ?? null)) {
+        return null;
+    }
+    $paper = mb_trim($titles[0]);
+    $volume = mb_trim($containers[0]);
+    $prefix = $template->has('CITATION_BOT_PLACEHOLDER_journal') ? 'CITATION_BOT_PLACEHOLDER_' : '';
+    if (!crossref_proceedings_title_valid($paper) || !crossref_proceedings_title_valid($volume) ||
+        str_equivalent($paper, $volume) ||
+        !crossref_proceedings_titles_match($paper, (string) $openurl->article_title) ||
+        !crossref_proceedings_titles_match($volume, (string) $openurl->volume_title) ||
+        !crossref_proceedings_titles_match($paper, $template->get_without_comments_and_placeholders($prefix . 'title')) ||
+        !crossref_proceedings_titles_match($volume, $template->get_without_comments_and_placeholders($prefix . 'journal'))) {
+        return null;
+    }
+    return ['paper' => $paper, 'volume' => $volume];
+}
+
+/**
+ * Require agreement between Crossref representations of a paper in a book-form proceedings volume.
+ * Keep the existing ACM and SPIE paths separate; serial proceedings need a
+ * different policy. No additional metadata requests are made.
+ * @return array{paper: string, volume: string, isbn: string}|null
+ */
+function verified_crossref_book_proceedings(Template $template, string $doi, SimpleXMLElement $openurl, object $rest): ?array {
+    $identity = crossref_proceedings_identity($template, $doi, $openurl, $rest);
+    if ($identity === null || count($openurl->isbn) !== 1 ||
+        isset($openurl->journal_title) || isset($openurl->issn) || isset($openurl->eissn) || isset($openurl->issue) ||
+        property_exists($rest, 'issue') || property_exists($rest, 'article-number') ||
+        (property_exists($rest, 'ISSN') && $rest->ISSN !== []) ||
+        (property_exists($rest, 'issn-type') && $rest->{'issn-type'} !== []) ||
+        string_is_book_series($identity['volume']) ||
+        !crossref_proceedings_years_agree($template, $openurl, $rest, true) ||
+        !crossref_proceedings_pages_agree($template, $openurl, $rest)) {
+        return null;
+    }
+    $paper = $identity['paper'];
+    $volume_title = $identity['volume'];
+    $series = $template->get_without_comments_and_placeholders('series');
+    if (count($openurl->series_title) > 1 || ($series !== '' && isset($openurl->series_title) &&
+        !crossref_proceedings_titles_match($series, (string) $openurl->series_title))) {
+        return null;
+    }
+    if (!$template->blank_other_than_comments(['script-title', 'trans-title', 'script-journal', 'script-periodical',
+            'script-work', 'trans-journal', 'trans-work', 'conference', 'conference-url',
+            'archive-url', 'archiveurl', 'archive-date', 'archivedate', 'url-status', 'deadurl',
+            'issn', 'eissn', 'article-number', ...ISSUE_ALIASES, 'CITATION_BOT_PLACEHOLDER_issue'])) {
+        return null;
+    }
+    $isbn = (string) $openurl->isbn;
+    $isbn_key = crossref_proceedings_isbn_key($isbn);
+    if (!crossref_proceedings_isbn_allowed($isbn)) {
+        return null;
+    }
+    // A REST ISBN list may include other editions. Require an independently
+    // matching ISBN, but never replace a different ISBN in the citation.
+    if (property_exists($rest, 'ISBN')) {
+        if (!is_array($rest->ISBN) || !array_is_list($rest->ISBN)) {
+            return null;
+        }
+        $isbn_matches = false;
+        foreach ($rest->ISBN as $candidate) {
+            if (!is_string($candidate)) {
+                return null;
+            }
+            $candidate_key = crossref_proceedings_isbn_key($candidate);
+            if (!crossref_proceedings_isbn_allowed($candidate)) {
+                return null;
+            }
+            if ($isbn_key === $candidate_key) {
+                $isbn_matches = true;
+            }
+        }
+        if (!$isbn_matches) {
+            return null;
+        }
+    }
+    if (property_exists($rest, 'isbn-type')) {
+        if (!is_array($rest->{'isbn-type'}) || !array_is_list($rest->{'isbn-type'})) {
+            return null;
+        }
+        $typed_isbns = [];
+        foreach ($rest->{'isbn-type'} as $entry) {
+            if (!is_object($entry) || !is_string($entry->value ?? null) ||
+                !in_array($entry->type ?? null, ['print', 'electronic'], true)) {
+                return null;
+            }
+            $key = crossref_proceedings_isbn_key($entry->value);
+            if (!crossref_proceedings_isbn_allowed($entry->value) || (isset($typed_isbns[$key]) && $typed_isbns[$key] !== $entry->type)) {
+                return null;
+            }
+            if (property_exists($rest, 'ISBN') && !in_array($key, array_map('crossref_proceedings_isbn_key', $rest->ISBN), true)) {
+                return null;
+            }
+            $typed_isbns[$key] = $entry->type;
+        }
+        if ($typed_isbns !== [] && !isset($typed_isbns[$isbn_key])) {
+            return null;
+        }
+    }
+    // Noncanonical ISBN aliases must be resolved by the normal preparation
+    // path before we can safely change the citation type.
+    if (!$template->blank_other_than_comments(array_diff(ISBN_ALIASES, ['isbn']))) {
+        return null;
+    }
+    $citation_isbn = $template->get_without_comments_and_placeholders('isbn');
+    if ($citation_isbn !== '') {
+        if (crossref_proceedings_isbn_key($citation_isbn) !== $isbn_key) {
+            return null;
+        }
+        // The shared converter compares literal ISBNs; use the verified input
+        // spelling so equivalent ISBN-10/13 forms are accepted without edits.
+        $isbn = $citation_isbn;
+    } elseif (!$template->blank_other_than_comments('isbn')) {
+        return null;
+    }
+    if (count($openurl->volume) > 1) {
+        return null;
+    }
+    $openurl_volume = mb_trim((string) $openurl->volume);
+    $rest_volume = $rest->volume ?? '';
+    if (property_exists($rest, 'volume') && !is_string($rest->volume) && !is_int($rest->volume)) {
+        return null;
+    }
+    $rest_volume = mb_trim((string) $rest_volume);
+    // The current expansion imports numeric OpenURL volumes only. Do not
+    // convert when it cannot preserve or verify the volume identity.
+    foreach ([$openurl_volume, $rest_volume] as $value) {
+        if ($value !== '' && (preg_match('~\A[1-9][0-9]*\z~', $value) !== 1 || parse_decimal_integer($value) === null)) {
+            return null;
+        }
+    }
+    if ($rest_volume !== '' && $rest_volume !== $openurl_volume) {
+        return null;
+    }
+    foreach (['volume', 'CITATION_BOT_PLACEHOLDER_volume'] as $field) {
+        $citation_volume = $template->get_without_comments_and_placeholders($field);
+        if ($citation_volume !== '' && $citation_volume !== $openurl_volume) {
+            return null;
+        }
+        if ($citation_volume === '' && !$template->blank_other_than_comments($field)) {
+            return null;
+        }
+    }
+    return ['paper' => $paper, 'volume' => $volume_title, 'isbn' => $isbn];
+}
+
+/** Match titles without erasing scientifically significant punctuation. */
+function crossref_proceedings_titles_match(string $left, string $right): bool {
+    $normalize = static function (string $title): string {
+        $title = html_entity_decode($title, ENT_COMPAT | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8');
+        $title = safe_preg_replace('~\s+~u', ' ', $title);
+        return mb_trim($title);
+    };
+    $left = $normalize($left);
+    $right = $normalize($right);
+    return $left !== '' && $right !== '' && $left === $right;
+}
+
+/** A valid checksum does not override the bot's known-bad ISBN list. */
+function crossref_proceedings_isbn_allowed(string $isbn): bool {
+    $key = crossref_proceedings_isbn_key($isbn);
+    return $key !== '' && !in_array($key, array_map('crossref_proceedings_isbn_key', BAD_ISBN), true);
+}
+
+/** Check decoded as well as literal text so escaped CMS tokens cannot pass. */
+function crossref_proceedings_title_valid(string $title): bool {
+    $title = mb_trim(html_entity_decode($title, ENT_COMPAT | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8'));
+    return $title !== '' && !in_array(mb_strtolower(sanitize_string($title)), BAD_TITLES, true) &&
+        !in_array(mb_strtolower($title), array_map('mb_strtolower', GOOFY_TITLES), true) &&
+        !is_generic_title($title) && !has_unexpanded_cms_token($title);
+}
+
+/** Validate the complete date-parts shape, allowing year-only and year-month dates. */
+function crossref_proceedings_publication_year(mixed $date): ?int {
+    $parts = is_object($date) ? ($date->{'date-parts'} ?? null) : null;
+    if (!is_array($parts) || count($parts) !== 1 || !is_array($parts[0] ?? null) ||
+        !array_is_list($parts[0]) || count($parts[0]) < 1 || count($parts[0]) > 3) {
+        return null;
+    }
+    $date_parts = $parts[0];
+    foreach ($date_parts as $part) {
+        if (!is_int($part)) {
+            return null;
+        }
+    }
+    $year = $date_parts[0];
+    if ($year < 1000 || $year > (int) date('Y') + 2 ||
+        !checkdate($date_parts[1] ?? 1, $date_parts[2] ?? 1, $year)) {
+        return null;
+    }
+    return $year;
+}
+
+/** Adjacent documented print/online publication years may differ. */
+function crossref_proceedings_years_agree(Template $template, SimpleXMLElement $openurl, object $rest, bool $require_isbn_year = false): bool {
+    if (count($openurl->year) > 1) {
+        return false;
+    }
+    $openurl_year = mb_trim((string) $openurl->year);
+    $years = [];
+    foreach (['published', 'published-print', 'published-online', 'issued'] as $field) {
+        if (property_exists($rest, $field)) {
+            $year = crossref_proceedings_publication_year($rest->{$field});
+            if ($year === null) {
+                return false;
+            }
+            $years[] = $year;
+        }
+    }
+    if ($openurl_year !== '') {
+        if (preg_match('~\A[1-9][0-9]{3}\z~D', $openurl_year) !== 1 ||
+            (int) $openurl_year > (int) date('Y') + 2 ||
+            ($years !== [] && !in_array((int) $openurl_year, $years, true))) {
+            return false;
+        }
+        $years[] = (int) $openurl_year;
+    }
+    if ($years !== [] && max($years) - min($years) > 1) {
+        return false;
+    }
+    $cited_years = [];
+    foreach (['year', 'date', 'publication-date', 'CITATION_BOT_PLACEHOLDER_year', 'CITATION_BOT_PLACEHOLDER_date'] as $field) {
+        $value = $template->get_without_comments_and_placeholders($field);
+        if ($value === '') {
+            continue;
+        }
+        if (preg_match_all('~(?<!\d)[1-9][0-9]{3}(?!\d)~', $value, $matches) !== 1 ||
+            ($years !== [] && !in_array((int) $matches[0][0], $years, true))) {
+            return false;
+        }
+        $cited_year = (int) $matches[0][0];
+        if ($cited_year > (int) date('Y') + 2) {
+            return false;
+        }
+        $cited_years[] = $cited_year;
+    }
+    // Different citation years are not evidence of an online/print difference.
+    if ($years === [] && count(array_unique($cited_years)) > 1) {
+        return false;
+    }
+    $all_years = [...$years, ...$cited_years];
+    return !$require_isbn_year || $template->get_without_comments_and_placeholders('isbn') !== '' ||
+        $all_years === [] || (min($all_years) >= 1965 && max($all_years) <= (int) date('Y') + 2);
+}
+
+/**
+ * Numeric locators only: null means not numeric, false means invalid numeric range.
+ * @return array{int, int}|false|null
+ */
+function crossref_proceedings_numeric_pages(string $value): array|false|null {
+    if (preg_match('~\A\s*([0-9]+)(?:\s*[-–—]\s*([0-9]+))?\s*\z~u', $value, $matches) !== 1) {
+        return null;
+    }
+    $first = parse_decimal_integer($matches[1]);
+    $last = parse_decimal_integer($matches[2] ?? $matches[1]);
+    return $first === null || $last === null || $last < $first ? false : [$first, $last];
+}
+
+/** Compare complete numeric publication ranges, permitting contained pin cites. */
+function crossref_proceedings_pages_agree(Template $template, SimpleXMLElement $openurl, object $rest): bool {
+    if (count($openurl->first_page) > 1 || count($openurl->last_page) > 1 ||
+        (property_exists($rest, 'page') && !is_string($rest->page))) {
+        return false;
+    }
+    $first = mb_trim((string) $openurl->first_page);
+    $last = mb_trim((string) $openurl->last_page);
+    if ($first === '' && $last !== '') {
+        return false;
+    }
+    $xml = crossref_proceedings_numeric_pages($first . ($last === '' ? '' : '-' . $last));
+    $rest_page = mb_trim($rest->page ?? '');
+    $json = crossref_proceedings_numeric_pages($rest_page);
+    // Unhandled nonnumeric locators cannot establish a numeric page identity.
+    if (($first !== '' && !is_array($xml)) || ($rest_page !== '' && !is_array($json)) ||
+        $xml === false || $json === false || (is_array($xml) && is_array($json) &&
+        ($xml[0] !== $json[0] || ($last !== '' && $xml[1] !== $json[1])))) {
+        return false;
+    }
+    // A first-page-only OpenURL record does not establish the end of the paper.
+    $record = $last !== '' ? $xml : $json;
+    foreach (['page', 'pages', 'p', 'pp', 'CITATION_BOT_PLACEHOLDER_page', 'CITATION_BOT_PLACEHOLDER_pages'] as $field) {
+        $value = $template->get_without_comments_and_placeholders($field);
+        $existing = crossref_proceedings_numeric_pages($value);
+        if (($value !== '' && !is_array($existing)) || (is_array($existing) &&
+            ((is_array($record) && ($existing[0] < $record[0] || $existing[1] > $record[1])) ||
+                (is_array($xml) && $existing[0] < $xml[0])))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * A declined book conversion is not necessarily a bad DOI. Retain the existing
+ * citation structure and fill only missing, corroborated year and page fields.
+ * Do not infer authors, editors, ISBN, series, or other book fields here.
+ */
+function enrich_declined_crossref_proceedings(Template $template, string $doi, SimpleXMLElement $openurl, object $rest): void {
+    if ($template->wikiname() !== 'cite journal' ||
+        crossref_proceedings_identity($template, $doi, $openurl, $rest) === null ||
+        !crossref_proceedings_years_agree($template, $openurl, $rest) ||
+        !crossref_proceedings_pages_agree($template, $openurl, $rest)) {
+        return;
+    }
+    if ($template->blank_other_than_comments([...TIME_ALIASES, 'CITATION_BOT_PLACEHOLDER_year', 'CITATION_BOT_PLACEHOLDER_date'])) {
+        $year = mb_trim((string) $openurl->year);
+        if ($year !== '') {
+            $template->add_if_new('year', $year, 'crossref');
+        }
+    }
+    if ($template->blank_other_than_comments([...PAGE_ALIASES, 'CITATION_BOT_PLACEHOLDER_page', 'CITATION_BOT_PLACEHOLDER_pages'])) {
+        $first = mb_trim((string) $openurl->first_page);
+        $last = mb_trim((string) $openurl->last_page);
+        $pages = $first . ($last !== '' && $last !== $first ? '-' . $last : '');
+        // A REST range can supply the missing end page if OpenURL supplies its start.
+        $rest_page = $rest->page ?? '';
+        if ($first !== '' && $last === '' && is_string($rest_page) &&
+            is_array(crossref_proceedings_numeric_pages($rest_page))) {
+            $pages = $rest_page;
+        }
+        if (is_array(crossref_proceedings_numeric_pages($pages)) && !property_exists($rest, 'article-number')) {
+            $template->add_if_new('pages', $pages, 'crossref');
+        }
+    }
 }
 
 function convert_acm_proceedings_journal(Template $template, string $paper_title, string $volume_title, string $volume_isbn): bool {
@@ -975,6 +1349,9 @@ function parse_crossref_newapi_response(string $response): ?object {
             if (!is_scalar($value)) {
                 return null;
             }
+            if (($message->type ?? null) === 'proceedings-article' && !is_string($value)) {
+                return null;
+            }
             $message->{$field}[$index] = (string) $value;
         }
     }
@@ -1084,7 +1461,7 @@ function query_crossref_newapi(string $doi): object {
 
     unset(  $result->reference, $result->assertion, $result->{'reference-count'},
             $result->deposited, $result->link, $result->{'update-policy'}, $result->{'is-referenced-by-count'},
-            $result->{'published-online'}, $result->member, $result->score, $result->prefix, $result->source,
+            $result->member, $result->score, $result->prefix, $result->source,
             $result->abstract, $result->URL, $result->relation, $result->{'content-domain'},
             $result->{'short-container-title'}, $result->license,
             $result->indexed, $result->{'references-count'}, $result->resource,
