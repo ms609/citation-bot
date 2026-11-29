@@ -1281,6 +1281,17 @@ final class Zotero {
         $verified_title = isset($result->itemType) && is_string($result->url ?? null) &&
             citation_urls_equivalent($url, $result->url) &&
             citation_urls_equivalent($url, $template->get('url'));
+        if (pmlr_volume_guard_required($template, $url, $result)) {
+            if (verified_pmlr_volume($template, $url, $result) === '') {
+                // A conflicting identity invalidates the entire response.
+                return;
+            }
+            if (!$title_only) {
+                enrich_pmlr_volume($template, $url, $result);
+            }
+            // The generic volume import would otherwise bypass the PMLR identity checks.
+            unset($result->volume);
+        }
         // Remove unused stuff
         unset($result->abstractNote);
         unset($result->version);
