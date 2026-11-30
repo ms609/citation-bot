@@ -390,6 +390,32 @@ final class Zotero {
         return $local !== false ? $local : getenv($name);
     }
 
+    private static function citoid_is_local_directory(string $directory): bool {
+        return str_starts_with($directory, '/') &&
+            !str_starts_with($directory, '//') &&
+            !str_contains($directory, '\\') &&
+            preg_match('~[\x00-\x1f\x7f]~', $directory) === 0 &&
+            preg_match('~(?:\A|/)\.\.?(?:/|\z)~', $directory) === 0;
+    }
+
+    /**
+     * The fixed environment key is deployment configuration, not request data.
+     * False means absent; null means configured but invalid. Keep them distinct
+     * so an invalid shared mount can never authorize a local fallback.
+     * Ownership, inode and namespace checks still run before file operations.
+     *
+     * @phpstan-impure
+     * @psalm-taint-escape file
+     * @psalm-taint-escape ssrf
+     */
+    private static function citoid_configured_rate_limit_directory(): string|false|null {
+        $configured = self::citoid_config_value('CITOID_RATE_LIMIT_DIR');
+        if ($configured === false) {
+            return false;
+        }
+        return self::citoid_is_local_directory($configured) ? $configured : null;
+    }
+
     /**
      * Resolve the explicit rate-limit lock namespace; never infer topology.
      *
@@ -399,9 +425,9 @@ final class Zotero {
         if ($directory !== null) {
             return $directory; // Test-only override, not used by production calls.
         }
-        $configured = self::citoid_config_value('CITOID_RATE_LIMIT_DIR');
+        $configured = self::citoid_configured_rate_limit_directory();
         if ($configured !== false) {
-            return $configured === '' ? null : $configured;
+            return $configured;
         }
         if (self::citoid_config_value('CITOID_ALLOW_LOCAL_FALLBACK') === '1') {
             return sys_get_temp_dir() . '/citation-bot-citoid-rate-limit';
@@ -654,8 +680,8 @@ final class Zotero {
             self::citoid_config_value('CITOID_RATE_LIMIT_DIR') === false &&
             self::citoid_config_value('CITOID_ALLOW_LOCAL_FALLBACK') === '1';
         $directory = self::citoid_rate_limit_directory($directory);
-        // Use an absolute path, never a caller-relative lock namespace.
-        if ($directory === null || $directory === '' || $directory[0] !== '/') {
+        // Use a local absolute path, never a caller-relative lock namespace.
+        if ($directory === null || !self::citoid_is_local_directory($directory)) {
             $failure_reason = ($directory === null && !$configured) ? 'configuration-missing' : 'configuration-invalid';
             return false;
         }
