@@ -1164,14 +1164,26 @@ final class Template
 
     /** Stage the new proceedings conversion; commit only if every original value survives. */
     public function convert_verified_proceedings_atomically(string $paper, string $volume_title, string $isbn): bool {
+        return $this->convert_proceedings_atomically($paper, $volume_title, $isbn);
+    }
+
+    public function convert_verified_acl_proceedings_atomically(string $doi, SimpleXMLElement $openurl, object $rest): bool {
+        $identity = verified_acl_isbnless_proceedings($this, $doi, $openurl, $rest);
+        return $identity !== null && $this->convert_proceedings_atomically($identity['paper'], $identity['volume'], null);
+    }
+
+    private function convert_proceedings_atomically(string $paper, string $volume_title, ?string $isbn): bool {
         if ($this->wikiname() !== 'cite journal' || !$this->blank([
             'archive-url', 'archiveurl', 'archive-date', 'archivedate', 'url-status', 'deadurl',
             'trans-title', 'script-title', 'trans-journal', 'script-journal',
         ])) {
             return false;
         }
-        $isbn_key = crossref_proceedings_isbn_key($isbn);
-        if (!crossref_proceedings_isbn_allowed($isbn)) {
+        // Null is an explicit opt-in for independently verified ISBN-less proceedings.
+        $isbn_key = $isbn === null ? '' : crossref_proceedings_isbn_key($isbn);
+        if (($isbn !== null && !crossref_proceedings_isbn_allowed($isbn)) ||
+            ($isbn === null && (!acl_anthology_paper_doi($this->get_without_comments_and_placeholders('doi')) ||
+                !$this->blank_other_than_comments(ISBN_ALIASES)))) {
             return false;
         }
         $prefix = $this->has('CITATION_BOT_PLACEHOLDER_journal') ? 'CITATION_BOT_PLACEHOLDER_' : '';
@@ -1200,16 +1212,22 @@ final class Template
         $working->param = array_map(static fn (Parameter $p): Parameter => clone $p, $this->param);
         ob_start();
         try {
-            if (!convert_acm_proceedings_journal($working, $paper, $volume_title, $isbn)) {
+            if (!convert_acm_proceedings_journal($working, $paper, $volume_title, $isbn ?? '')) {
                 return false;
             }
-            if ($working->blank('isbn') && !$working->add_if_new('isbn', $isbn, 'crossref')) {
+            if ($isbn !== null && $working->blank('isbn') && !$working->add_if_new('isbn', $isbn, 'crossref')) {
+                return false;
+            }
+            if ($isbn === null && $working->blank('publisher') &&
+                !$working->add_if_new('publisher', 'Association for Computational Linguistics', 'crossref')) {
                 return false;
             }
             if ($working->wikiname() !== 'cite book' ||
+                ($isbn === null && !str_i_same($working->get('publisher'), 'Association for Computational Linguistics')) ||
                 !crossref_proceedings_titles_match($working->get('chapter'), $paper) ||
                 !crossref_proceedings_titles_match($working->get('title'), $volume_title) ||
-                crossref_proceedings_isbn_key($working->get('isbn')) !== $isbn_key ||
+                ($isbn === null ? !$working->blank_other_than_comments(ISBN_ALIASES) :
+                    crossref_proceedings_isbn_key($working->get('isbn')) !== $isbn_key) ||
                 !$working->blank([...WORK_ALIASES, ...ISSUE_ALIASES, 'issn', 'eissn',
                     'CITATION_BOT_PLACEHOLDER_title', 'CITATION_BOT_PLACEHOLDER_journal'])) {
                 return false;
