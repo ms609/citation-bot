@@ -1691,6 +1691,13 @@ final class Zotero {
             if (preg_match('~\A(?:1969-12-31|1970-01-01)(?:[T ](?:00:00(?::00)?|23:59:59)(?:\.0+)?(?:Z|[+-]\d{2}:?\d{2})?)?\z~i', $source_date) === 1) {
                 unset($result->date);
             } else {
+                // ADB's print publication year is exposed as January 1 by Citoid.
+                // Restrict this to biography URLs, not other ANU or ADB pages.
+                if (preg_match('~\Ahttps?://(?:www[.])?adb[.]anu[.]edu[.]au/biography/[^/?#]+(?:[/?#]|$)~i', $url) === 1 &&
+                    preg_match('~\A([0-9]{4})-01-01\z~', $source_date, $adb_date) === 1) {
+                    $result->date = $adb_date[1];
+                    $source_date = $adb_date[1];
+                }
                 // Future publication dates from Zotero/Citoid are unreliable.
                 // Ignore only the date; keep the rest of the returned metadata.
                 // tidy_date() still allows future cover dates from other sources.
@@ -1931,6 +1938,14 @@ final class Zotero {
                 }
             }
             if ($new_date) {
+                if (preg_match('~\A[0-9]{4}\z~', $new_date) === 1 &&
+                    preg_match('~\Ahttps?://(?:www[.])?adb[.]anu[.]edu[.]au/biography/[^/?#]+(?:[/?#]|$)~i', $url) === 1 &&
+                    citation_urls_equivalent($url, $template->get('url')) && $template->blank('year')) {
+                    $existing_date = mb_trim($template->get('date'));
+                    if (in_array($existing_date, [$new_date . '-01-01', '1 January ' . $new_date, 'January 1, ' . $new_date], true)) {
+                        $template->set('date', $new_date);
+                    }
+                }
                 $template->add_if_new('date', $new_date);
             }
         }
