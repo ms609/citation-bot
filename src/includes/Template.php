@@ -3357,6 +3357,9 @@ final class Template
     }
 
     public function validate_and_add(string $author_param, string $author, string $forename, string $check_against, bool $add_even_if_existing, bool $literal_name = false): void {
+        if (is_serialized_creator_placeholder($author) || is_serialized_creator_placeholder($forename)) {
+            return;
+        }
         if (!$add_even_if_existing && ($this->had_initial_author() || $this->had_initial_editor())) {
             return;
         } // Zotero does not know difference between editors and authors often
@@ -5041,6 +5044,13 @@ final class Template
             return; // We let comments block the bot
         }
         if ($this->get($param) !== $this->get3($param)) {
+            return;
+        }
+        // Clean exact serialization artifacts already stored in creator fields.
+        // Leave unrelated text, author links, masks and protected values alone.
+        if (preg_match('~\A(?:(?:author|editor|translator)(?:-?(?:first|last|given|surname))?|first|last|given|surname)[0-9]*\z~D', $param) === 1 &&
+            is_serialized_creator_placeholder($this->get($param))) {
+            $this->forget($param);
             return;
         }
         if ($this->has($param)) {
