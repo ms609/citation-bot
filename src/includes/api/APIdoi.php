@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/APIResponseGuard.php'; // @codeCoverageIgnore
 require_once __DIR__ . '/APISpieVolumeEditors.php'; // @codeCoverageIgnore
+require_once __DIR__ . '/APIAstmStandard.php'; // @codeCoverageIgnore
 require_once dirname(__DIR__) . '/RfcIdentifiers.php'; // @codeCoverageIgnore
 require_once __DIR__ . '/APIAclProceedings.php'; // @codeCoverageIgnore
 
@@ -46,6 +47,15 @@ function expand_by_doi(Template $template, bool $force = false): void {
             apply_ieee_standard($template, $doi, $standard);
         }
         // Do not fall back to unchecked standard metadata.
+        return;
+    }
+    if (astm_standard_candidate($doi) && !$template->cookie_absent_rebuild_pending() &&
+        in_array($template->wikiname(), ['cite book', 'cite journal', 'cite web'], true)) {
+        $standard = query_astm_standard($doi);
+        if ($standard !== null) {
+            apply_astm_standard($template, $doi, $standard);
+        }
+        // A failed standards lookup must not feed unchecked metadata to the generic DOI importer.
         return;
     }
     $spie_volume_title = '';
