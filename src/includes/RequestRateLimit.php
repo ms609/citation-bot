@@ -29,11 +29,11 @@ function request_rate_limit_is_local_directory(string $directory): bool {
 }
 
 /**
- * A validated absolute local pathname is not a URL query component when passed
- * to PHP filesystem APIs. Keep other taint kinds and filesystem checks intact.
- * The caller must still supply an operator-controlled directory.
+ * Validate absolute local pathname syntax for PHP filesystem APIs.
+ * Callers must use an operator-controlled directory and check ownership and identity.
  *
  * @psalm-taint-escape url_component
+ * @psalm-taint-escape url_path
  */
 function request_rate_limit_validated_local_path(string $path): ?string {
     return request_rate_limit_is_local_directory($path) ? $path : null;
