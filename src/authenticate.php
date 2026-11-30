@@ -27,6 +27,9 @@ function return_to_sender(?string $where = null): never {
     }
     $target = validated_redirect_target($where);
     if ($target !== null) {
+        // The allowlisted target is a complete Location value, not a query
+        // component. Preserve its existing query delimiters and other checks.
+        /** @psalm-suppress TaintedUrlComponent */
         header("Location: " . $target);
         exit(0);
     }

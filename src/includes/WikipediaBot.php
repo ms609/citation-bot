@@ -1335,6 +1335,9 @@ final class WikipediaBot {
             session_write_close();
 
             $authentication_url = oauth_authentication_url($return);
+            // The configured base and fixed endpoint form a complete URL;
+            // the request URI is encoded as one query value, not a path segment.
+            /** @psalm-suppress TaintedUrlPath */
             header("Location: " . $authentication_url);
         }
         exit(0);
