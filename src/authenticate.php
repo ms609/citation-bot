@@ -25,8 +25,9 @@ function return_to_sender(?string $where = null): never {
     if ($where === null) {
         $where = public_url('/');
     }
-    if (is_safe_redirect_target($where)) {
-        header("Location: " . $where);
+    $target = validated_redirect_target($where);
+    if ($target !== null) {
+        header("Location: " . $target);
         exit(0);
     }
     death_time('Error in return_to_sender');

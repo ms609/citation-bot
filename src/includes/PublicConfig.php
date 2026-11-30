@@ -295,6 +295,25 @@ function is_safe_redirect_target(string $target): bool {
     return false;
 }
 
+/**
+ * Only return a target accepted by the existing local/configured/OAuth allowlist.
+ * Do not remove URL-component taint: an allowed target may still have a query.
+ *
+ * @psalm-taint-escape header
+ * @psalm-taint-escape redirect
+ */
+function validated_redirect_target(string $target): ?string {
+    return is_safe_redirect_target($target) ? $target : null;
+}
+
+/**
+ * The origin is operator configuration validated by public_base_url().
+ * The endpoint is fixed and the validated return path is encoded as a query value.
+ *
+ * @psalm-taint-escape header
+ * @psalm-taint-escape redirect
+ * @psalm-taint-escape url_component
+ */
 function oauth_authentication_url(string $return_path): string {
     if (!is_valid_local_return_path($return_path)) {
         throw new InvalidArgumentException('OAuth return path is invalid');

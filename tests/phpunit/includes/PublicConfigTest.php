@@ -227,6 +227,31 @@ final class PublicConfigTest extends PHPUnit\Framework\TestCase {
         }
     }
 
+    public function testValidatedRedirectTargetPreservesOnlyAllowedTargets(): void {
+        putenv('PUBLIC_BASE_URL=https://public.example/tools');
+        foreach (['/', '/process_page.php?page=Example&other=1',
+                  'https://public.example/tools/index.php',
+                  'https://meta.wikimedia.org/w/index.php?title=Special:OAuth/authorize&oauth_token=abc123'] as $valid) {
+            $this->assertSame($valid, validated_redirect_target($valid));
+        }
+        foreach (['', '//example.invalid/', 'https://example.invalid/',
+                  'https://public.example.evil.invalid/tools/', 'https://public.example/tools-evil/',
+                  'https://meta.wikimedia.org.evil.invalid/w/index.php?title=Special:OAuth/authorize&oauth_token=abc',
+                  'javascript:alert(1)', '/back\\slash', "/line\r\nbreak", "/null\0byte", "/del\x7fbyte"] as $invalid) {
+            $this->assertNull(validated_redirect_target($invalid));
+        }
+    }
+
+    public function testOAuthAuthenticationUrlEncodesReturnAsSingleQueryValue(): void {
+        putenv('PUBLIC_BASE_URL=https://public.example/tools');
+        foreach (['/page?a=1&b=2#fragment', '/page?x=%2F%2Fexample.invalid', '/path+plus?x=a+b',
+                  '/path?return=%26admin%3D1'] as $return_path) {
+            $url = oauth_authentication_url($return_path);
+            $this->assertSame('https://public.example/tools/authenticate.php?return=' . rawurlencode($return_path), $url);
+            $this->assertSame($url, validated_redirect_target($url));
+        }
+    }
+
     public function testOauthCallbackWithoutReturnPathUsesConfiguredEndpoint(): void {
         putenv('PUBLIC_BASE_URL=https://public.example/tools/');
         $this->assertSame('https://public.example/tools/authenticate.php', oauth_callback_url(null));
