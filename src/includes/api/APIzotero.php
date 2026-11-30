@@ -399,6 +399,16 @@ final class Zotero {
     }
 
     /**
+     * This directory is used exclusively for local filesystem operations, not
+     * as a URL component. Preserve all other taint and later inode checks.
+     *
+     * @psalm-taint-escape url_component
+     */
+    private static function citoid_validated_local_directory(string $directory): ?string {
+        return self::citoid_is_local_directory($directory) ? $directory : null;
+    }
+
+    /**
      * The fixed environment key is deployment configuration, not request data.
      * False means absent; null means configured but invalid. Keep them distinct
      * so an invalid shared mount can never authorize a local fallback.
@@ -681,8 +691,13 @@ final class Zotero {
             self::citoid_config_value('CITOID_ALLOW_LOCAL_FALLBACK') === '1';
         $directory = self::citoid_rate_limit_directory($directory);
         // Use a local absolute path, never a caller-relative lock namespace.
-        if ($directory === null || !self::citoid_is_local_directory($directory)) {
-            $failure_reason = ($directory === null && !$configured) ? 'configuration-missing' : 'configuration-invalid';
+        if ($directory === null) {
+            $failure_reason = $configured ? 'configuration-invalid' : 'configuration-missing';
+            return false;
+        }
+        $directory = self::citoid_validated_local_directory($directory);
+        if ($directory === null) {
+            $failure_reason = 'configuration-invalid';
             return false;
         }
         $timeout = $lock_timeout_seconds ?? 15.0;
