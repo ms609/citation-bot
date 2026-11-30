@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/APIResponseGuard.php'; // @codeCoverageIgnore
 require_once __DIR__ . '/APISpieVolumeEditors.php'; // @codeCoverageIgnore
+require_once __DIR__ . '/APIAclProceedings.php'; // @codeCoverageIgnore
 
 const BAD_DOIS_FROM_CROSSREF = ['10.1355/9789812306319'];
 const NO_CHAPTER_ADD = ['citation', 'cite web', 'cite news', 'cite magazine', 'cite press release', 'cite podcast', 'cite newsgroup', 'cite journal'];
@@ -217,6 +218,18 @@ function expand_by_doi(Template $template, bool $force = false): void {
                 $template->conflicting_journal_doi = $doi;
                 report_warning("Journal DOI does not match the cited proceedings: " . doi_link($doi));
                 return;
+            }
+            if (acl_anthology_paper_doi($doi) && $template->wikiname() === 'cite journal' &&
+                ($crossref_type === 'proceedings-article' || (isset($crossRef->volume_title) && !isset($crossRef->journal_title)))) {
+                if (!acl_citation_dates_valid($template) || !acl_citation_urls_agree($template, $doi) ||
+                    !acl_citation_page_aliases_agree($template)) {
+                    return;
+                }
+                if (count($crossRef->isbn) === 0) {
+                    convert_acl_isbnless_proceedings($template, $doi, $crossRef, $crossRefNewAPI);
+                    // Do not fall through to generic import after a failed verification.
+                    return;
+                }
             }
             if ($template->wikiname() === 'cite journal' && !$is_spie_doi && !ieee_standard_doi($doi) &&
                 mb_stripos($doi, '10.1145/') !== 0 &&
