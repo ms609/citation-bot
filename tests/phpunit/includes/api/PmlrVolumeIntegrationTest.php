@@ -56,7 +56,12 @@ final class PmlrVolumeIntegrationTest extends testBaseClass {
         $this->assertSame($before, $template->parsed_text());
     }
 
-    /** @param array<string, mixed> $overrides */
+    /**
+     * @param string $extra
+     * @param string $requested
+     * @param string $returned
+     * @param array<string, mixed> $overrides
+     */
     #[DataProvider('citoidFallbackCases')]
     public function testRejectedResponseCannotReachGenericImporter(string $extra, string $requested, string $returned, array $overrides): void {
         $title = 'GradNorm: Gradient Normalization for Adaptive Loss Balancing in Deep Multitask Networks';

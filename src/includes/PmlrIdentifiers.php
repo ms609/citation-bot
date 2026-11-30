@@ -67,6 +67,7 @@ function verified_pmlr_volume(Template $template, string $url, object $record): 
     }
     if (property_exists($record, 'date')) {
         $date = $record->date;
+        $years = [];
         if (!is_string($date) || !pmlr_calendar_date_valid($date) ||
             preg_match_all('~(?<![0-9])[12][0-9]{3}(?![0-9])~', $date, $years) !== 1 ||
             (int) $years[0][0] > (int) date('Y') + 2) {
@@ -74,6 +75,7 @@ function verified_pmlr_volume(Template $template, string $url, object $record): 
         }
         foreach (['date', 'year', 'publication-date'] as $field) {
             $cited = $template->get_without_comments_and_placeholders($field);
+            $cited_years = [];
             if ($cited !== '' && (preg_match_all('~(?<![0-9])[12][0-9]{3}(?![0-9])~', $cited, $cited_years) !== 1 ||
                 $cited_years[0][0] !== $years[0][0])) {
                 return '';
