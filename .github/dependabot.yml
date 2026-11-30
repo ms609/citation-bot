@@ -43,6 +43,13 @@ updates:
       default-days: 7
 
   - package-ecosystem: "pip"
+    directory: "/tools"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: "pip"
     directory: "/.github"
     schedule:
       interval: "weekly"

@@ -4,6 +4,9 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/RfcIdentifiers.php'; // @codeCoverageIgnore
+require_once __DIR__ . '/PmlrIdentifiers.php'; // @codeCoverageIgnore
+
 /**
  * Clear an unrelated via= after removing a Gale or ProQuest proxy.
  * Both original checks were ordered: library credits are removed even when

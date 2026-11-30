@@ -620,6 +620,12 @@ function split_authors(string $str): array {
     return explode(',', $str);
 }
 
+/** Detect JavaScript object serialization artifacts, not the ordinary word Object. */
+function is_serialized_creator_placeholder(string $name): bool {
+    $name = mb_trim(html_entity_decode($name, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8'));
+    return preg_match('~\A(?:\[object\s+(?:object|undefined|null)\]|\[object|(?:object|undefined|null)\]|(?:object|undefined|null)\]\s*,?\s*\[object)\z~iu', $name) === 1;
+}
+
 /** Sometimes zotero lists the last name as "published" and puts the whole name in the first place or other silliness */
 function is_bad_author(string $aut): bool {
     if ($aut === '|') {

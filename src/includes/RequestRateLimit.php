@@ -19,12 +19,38 @@ const GENERATE_TEMPLATE_CLIENT_RATE_LIMIT_REFILL_PER_SECOND = 0.25;
 final class RequestRateLimitStorageException extends RuntimeException {
 }
 
+/** The deployment chooses the directory; callers must not supply request paths. */
+function request_rate_limit_is_local_directory(string $directory): bool {
+    return str_starts_with($directory, '/') &&
+        !str_starts_with($directory, '//') &&
+        !str_contains($directory, '\\') &&
+        preg_match('~[\x00-\x1f\x7f]~', $directory) === 0 &&
+        preg_match('~(?:\A|/)\.\.?(?:/|\z)~', $directory) === 0;
+}
+
+/**
+ * A validated absolute local pathname is not a URL query component when passed
+ * to PHP filesystem APIs. Keep other taint kinds and filesystem checks intact.
+ * The caller must still supply an operator-controlled directory.
+ *
+ * @psalm-taint-escape url_component
+ */
+function request_rate_limit_validated_local_path(string $path): ?string {
+    return request_rate_limit_is_local_directory($path) ? $path : null;
+}
+
+/**
+ * PHP_RATE_LIMIT_DIRECTORY is operator configuration, not a request parameter.
+ * Validate local path syntax before crossing the filesystem trust boundary.
+ * An invalid nonempty override must not silently select a different namespace.
+ *
+ * @psalm-taint-escape file
+ * @psalm-taint-escape ssrf
+ */
 function request_rate_limit_base_directory(): string {
     $env_val = getenv('PHP_RATE_LIMIT_DIRECTORY');
-    if (is_string($env_val) && $env_val !== '') {
-        return $env_val;
-    }
-    return sys_get_temp_dir();
+    $directory = is_string($env_val) && $env_val !== '' ? $env_val : sys_get_temp_dir();
+    return request_rate_limit_is_local_directory($directory) ? $directory : '';
 }
 
 /**
@@ -464,6 +490,9 @@ function big_run_state_directory(string $base_directory): string {
  * the effective process user (when POSIX ownership APIs are available).
  */
 function big_run_prepare_state_directory(string $base_directory): ?string {
+    if (!request_rate_limit_is_local_directory($base_directory)) {
+        return null;
+    }
     $state_directory = big_run_state_directory($base_directory);
     if (is_link($state_directory)) {
         return null;
@@ -509,13 +538,16 @@ function big_run_lock_path(string $base_directory): string {
 
 /** @return resource|false */
 function big_run_open_lock_handle(string $base_directory, string $filename = BIG_RUN_LOCK_FILE) {
+    if (!in_array($filename, [BIG_RUN_LOCK_FILE, BIG_RUN_WORKER_LOCK_FILE], true)) {
+        return false;
+    }
     $state_directory = big_run_prepare_state_directory($base_directory);
     if ($state_directory === null) {
         return false;
     }
 
-    $lock_path = $state_directory . DIRECTORY_SEPARATOR . $filename;
-    if (is_link($lock_path)) {
+    $lock_path = request_rate_limit_validated_local_path($state_directory . DIRECTORY_SEPARATOR . $filename);
+    if ($lock_path === null || is_link($lock_path)) {
         return false;
     }
 
@@ -748,6 +780,12 @@ function big_run_read_state_file(string $state_path, float $now): array {
     $tokens = (float) big_run_token_capacity();
     $updated = $now;
     $entries = [];
+
+    $state_path = request_rate_limit_validated_local_path($state_path);
+    if ($state_path === null || basename($state_path) !== BIG_RUN_STATE_FILE) {
+        big_run_log_state_invalid('state_path_invalid');
+        return [$tokens, $updated, $entries, false];
+    }
 
     if (is_link($state_path)) {
         big_run_log_state_invalid('state_path_symlink');
@@ -1999,7 +2037,14 @@ function big_run_heartbeat_or_stop(
  * @return resource|false
  */
 function request_rate_limit_open_state_handle(string $state_directory, string $bucket) {
-    $state_path = $state_directory . DIRECTORY_SEPARATOR . $bucket . '.json';
+    if (preg_match('~\A[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}\z~D', $bucket) !== 1 ||
+        !request_rate_limit_is_local_directory($state_directory)) {
+        return false;
+    }
+    $state_path = request_rate_limit_validated_local_path($state_directory . DIRECTORY_SEPARATOR . $bucket . '.json');
+    if ($state_path === null) {
+        return false;
+    }
     clearstatcache(true, $state_path);
     if (is_link($state_path)) {
         return false;

@@ -142,7 +142,11 @@ final class Zotero {
                     }
                     $result->author[$author_index][$name_index] = (string) $name_part;
                 }
+                if (array_any($result->author[$author_index], is_serialized_creator_placeholder(...))) {
+                    unset($result->author[$author_index]);
+                }
             }
+            $result->author = array_values($result->author);
         }
 
         if (isset($result->creators)) {
@@ -150,7 +154,7 @@ final class Zotero {
                 report_warning("Malformed Zotero response field 'creators' for URL " . echoable($url));
                 return false;
             }
-            foreach ($result->creators as $creator) {
+            foreach ($result->creators as $creator_index => $creator) {
                 if (!is_object($creator)) {
                     report_warning("Malformed Zotero response creator entry for URL " . echoable($url));
                     return false;
@@ -164,7 +168,13 @@ final class Zotero {
                         $creator->{$field} = (string) $creator->{$field};
                     }
                 }
+                if (is_serialized_creator_placeholder($creator->name ?? '') ||
+                    is_serialized_creator_placeholder($creator->firstName ?? '') ||
+                    is_serialized_creator_placeholder($creator->lastName ?? '')) {
+                    unset($result->creators[$creator_index]);
+                }
             }
+            $result->creators = array_values($result->creators);
         }
 
         return true;
@@ -306,8 +316,8 @@ final class Zotero {
                 if ($template->has('osti')) {
                     self::expand_by_zotero($template, 'https://www.osti.gov/biblio/' . $template->get('osti'));
                 }
-                if ($template->has('rfc')) {
-                    self::expand_by_zotero($template, 'https://tools.ietf.org/html/rfc' . $template->get('rfc'));
+                if ($template->has('rfc') && rfc_citation_identity_agrees($template, $template->get('rfc'), true)) {
+                    self::expand_by_zotero($template, 'https://www.rfc-editor.org/rfc/rfc' . $template->get('rfc') . '.html', require_title_match: true);
                 }
                 if ($template->has('ssrn')) {
                     // Progressive backoff before SSRN Zotero calls to prevent rate limiting
@@ -380,6 +390,42 @@ final class Zotero {
         return $local !== false ? $local : getenv($name);
     }
 
+    private static function citoid_is_local_directory(string $directory): bool {
+        return str_starts_with($directory, '/') &&
+            !str_starts_with($directory, '//') &&
+            !str_contains($directory, '\\') &&
+            preg_match('~[\x00-\x1f\x7f]~', $directory) === 0 &&
+            preg_match('~(?:\A|/)\.\.?(?:/|\z)~', $directory) === 0;
+    }
+
+    /**
+     * This directory is used exclusively for local filesystem operations, not
+     * as a URL component. Preserve all other taint and later inode checks.
+     *
+     * @psalm-taint-escape url_component
+     */
+    private static function citoid_validated_local_directory(string $directory): ?string {
+        return self::citoid_is_local_directory($directory) ? $directory : null;
+    }
+
+    /**
+     * The fixed environment key is deployment configuration, not request data.
+     * False means absent; null means configured but invalid. Keep them distinct
+     * so an invalid shared mount can never authorize a local fallback.
+     * Ownership, inode and namespace checks still run before file operations.
+     *
+     * @phpstan-impure
+     * @psalm-taint-escape file
+     * @psalm-taint-escape ssrf
+     */
+    private static function citoid_configured_rate_limit_directory(): string|false|null {
+        $configured = self::citoid_config_value('CITOID_RATE_LIMIT_DIR');
+        if ($configured === false) {
+            return false;
+        }
+        return self::citoid_is_local_directory($configured) ? $configured : null;
+    }
+
     /**
      * Resolve the explicit rate-limit lock namespace; never infer topology.
      *
@@ -389,9 +435,9 @@ final class Zotero {
         if ($directory !== null) {
             return $directory; // Test-only override, not used by production calls.
         }
-        $configured = self::citoid_config_value('CITOID_RATE_LIMIT_DIR');
+        $configured = self::citoid_configured_rate_limit_directory();
         if ($configured !== false) {
-            return $configured === '' ? null : $configured;
+            return $configured;
         }
         if (self::citoid_config_value('CITOID_ALLOW_LOCAL_FALLBACK') === '1') {
             return sys_get_temp_dir() . '/citation-bot-citoid-rate-limit';
@@ -644,9 +690,14 @@ final class Zotero {
             self::citoid_config_value('CITOID_RATE_LIMIT_DIR') === false &&
             self::citoid_config_value('CITOID_ALLOW_LOCAL_FALLBACK') === '1';
         $directory = self::citoid_rate_limit_directory($directory);
-        // Use an absolute path, never a caller-relative lock namespace.
-        if ($directory === null || $directory === '' || $directory[0] !== '/') {
-            $failure_reason = ($directory === null && !$configured) ? 'configuration-missing' : 'configuration-invalid';
+        // Use a local absolute path, never a caller-relative lock namespace.
+        if ($directory === null) {
+            $failure_reason = $configured ? 'configuration-invalid' : 'configuration-missing';
+            return false;
+        }
+        $directory = self::citoid_validated_local_directory($directory);
+        if ($directory === null) {
+            $failure_reason = 'configuration-invalid';
             return false;
         }
         $timeout = $lock_timeout_seconds ?? 15.0;
@@ -1281,6 +1332,30 @@ final class Zotero {
         $verified_title = isset($result->itemType) && is_string($result->url ?? null) &&
             citation_urls_equivalent($url, $result->url) &&
             citation_urls_equivalent($url, $template->get('url'));
+        $rfc_guard = rfc_citoid_guard_required($template, $url, $result);
+        $pmlr_guard = pmlr_volume_guard_required($template, $url, $result);
+
+        if ($rfc_guard && !rfc_citoid_identity_agrees($template, $url, $result)) {
+            // Quarantine the entire contradictory response before DOI promotion.
+            return;
+        }
+
+        if ($pmlr_guard && verified_pmlr_volume($template, $url, $result) === '') {
+            // A conflicting identity invalidates the entire response.
+            return;
+        }
+
+        if ($rfc_guard && !$title_only) {
+            enrich_rfc_from_citoid($template, $url, $result);
+        }
+
+        if ($pmlr_guard) {
+            if (!$title_only) {
+                enrich_pmlr_volume($template, $url, $result);
+            }
+            // The generic volume import would otherwise bypass the PMLR identity checks.
+            unset($result->volume);
+        }
         // Remove unused stuff
         unset($result->abstractNote);
         unset($result->version);
@@ -1691,6 +1766,13 @@ final class Zotero {
             if (preg_match('~\A(?:1969-12-31|1970-01-01)(?:[T ](?:00:00(?::00)?|23:59:59)(?:\.0+)?(?:Z|[+-]\d{2}:?\d{2})?)?\z~i', $source_date) === 1) {
                 unset($result->date);
             } else {
+                // ADB's print publication year is exposed as January 1 by Citoid.
+                // Restrict this to biography URLs, not other ANU or ADB pages.
+                if (preg_match('~\Ahttps?://(?:www[.])?adb[.]anu[.]edu[.]au/biography/[^/?#]+(?:[/?#]|$)~i', $url) === 1 &&
+                    preg_match('~\A([0-9]{4})-01-01\z~', $source_date, $adb_date) === 1) {
+                    $result->date = $adb_date[1];
+                    $source_date = $adb_date[1];
+                }
                 // Future publication dates from Zotero/Citoid are unreliable.
                 // Ignore only the date; keep the rest of the returned metadata.
                 // tidy_date() still allows future cover dates from other sources.
@@ -1931,6 +2013,14 @@ final class Zotero {
                 }
             }
             if ($new_date) {
+                if (preg_match('~\A[0-9]{4}\z~', $new_date) === 1 &&
+                    preg_match('~\Ahttps?://(?:www[.])?adb[.]anu[.]edu[.]au/biography/[^/?#]+(?:[/?#]|$)~i', $url) === 1 &&
+                    citation_urls_equivalent($url, $template->get('url')) && $template->blank('year')) {
+                    $existing_date = mb_trim($template->get('date'));
+                    if (in_array($existing_date, [$new_date . '-01-01', '1 January ' . $new_date, 'January 1, ' . $new_date], true)) {
+                        $template->set('date', $new_date);
+                    }
+                }
                 $template->add_if_new('date', $new_date);
             }
         }

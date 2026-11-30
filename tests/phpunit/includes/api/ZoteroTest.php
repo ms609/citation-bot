@@ -138,6 +138,47 @@ final class ZoteroTest extends testBaseClass {
         $this->assertFalse($method->invoke(null, 'citation-bot-relative-lock-test', 0.0));
     }
 
+    public function testCitoidRejectsUnsafeLocalPathSyntaxBeforeOpeningFiles(): void {
+        $validate = new ReflectionMethod(Zotero::class, 'citoid_is_local_directory');
+        $throttle = new ReflectionMethod(Zotero::class, 'throttle_citoid_requests');
+        foreach (['/', '/tmp/citation bot', '/tmp/.hidden', '/tmp/a..b', '/tmp/state/'] as $valid) {
+            $this->assertTrue($validate->invoke(null, $valid));
+        }
+        foreach (['', 'relative', 'file:///tmp/state', 'https://example.invalid/state',
+                  'php://memory', '//server/share', '/tmp/../state', '/tmp/./state',
+                  "/tmp/a\0b", "/tmp/a\nb", "/tmp/a\x7fb", '/tmp/a\\b'] as $invalid) {
+            $this->assertFalse($validate->invoke(null, $invalid));
+            $this->assertFalse($throttle->invoke(null, $invalid, 0.0));
+        }
+    }
+
+    public function testCitoidInvalidConfiguredPathCannotEnableLocalFallback(): void {
+        $names = ['CITOID_RATE_LIMIT_DIR', 'CITOID_ALLOW_LOCAL_FALLBACK', 'CITOID_RATE_LIMIT_NAMESPACE_ID'];
+        $original = [];
+        foreach ($names as $name) {
+            $original[$name] = getenv($name, true);
+        }
+        try {
+            putenv('CITOID_ALLOW_LOCAL_FALLBACK=1');
+            putenv('CITOID_RATE_LIMIT_NAMESPACE_ID=' . str_repeat('a', 32));
+            $resolve = new ReflectionMethod(Zotero::class, 'citoid_rate_limit_directory');
+            $throttle = new ReflectionMethod(Zotero::class, 'throttle_citoid_requests');
+            foreach (['', 'relative/path', 'file:///tmp/state', '//server/share',
+                      '/tmp/../state', "/tmp/a\nb", '/tmp/a\\b'] as $invalid) {
+                putenv('CITOID_RATE_LIMIT_DIR=' . $invalid);
+                $this->assertNull($resolve->invoke(null));
+                $reason = null;
+                $args = [null, 0.0, &$reason];
+                $this->assertFalse($throttle->invokeArgs(null, $args));
+                $this->assertSame('configuration-invalid', $reason);
+            }
+        } finally {
+            foreach ($original as $name => $value) {
+                putenv($value === false ? $name : $name . '=' . $value);
+            }
+        }
+    }
+
     public function testCitoidThrottleRejectsUnconfiguredKubernetesNamespace(): void {
         $names = ['KUBERNETES_SERVICE_HOST', 'CITOID_RATE_LIMIT_DIR', 'CITOID_ALLOW_LOCAL_FALLBACK'];
         $original = [];
