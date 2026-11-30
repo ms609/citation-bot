@@ -309,6 +309,39 @@ final class RequestRateLimitTest extends PHPUnit\Framework\TestCase {
         request_rate_limit_consume('timestamp-validation', 1, 1.0, $this->base_directory, -1.0);
     }
 
+    public function testRateLimitDirectoryRequiresLocalAbsolutePath(): void {
+        foreach (['/', '/tmp/citation bot', '/tmp/.hidden', '/tmp/a..b', '/tmp/state/'] as $valid) {
+            $this->assertTrue(request_rate_limit_is_local_directory($valid));
+        }
+        foreach (['', '0', 'relative', 'file:///tmp/state', 'https://example.invalid/state',
+                  'php://memory', '//server/share', '/tmp/../state', '/tmp/./state',
+                  "/tmp/a\0b", "/tmp/a\nb", "/tmp/a\x7fb", '/tmp/a\\b'] as $invalid) {
+            $this->assertFalse(request_rate_limit_is_local_directory($invalid));
+            $this->assertNull(big_run_prepare_state_directory($invalid));
+        }
+    }
+
+    public function testInvalidRateLimitEnvironmentDoesNotFallBack(): void {
+        $previous = getenv('PHP_RATE_LIMIT_DIRECTORY');
+
+        try {
+            foreach (['relative/path', 'file:///tmp/state', '//server/share', '/tmp/../state',
+                      "/tmp/a\nb", '/tmp/a\\b'] as $invalid) {
+                putenv('PHP_RATE_LIMIT_DIRECTORY=' . $invalid);
+                $this->assertSame('', request_rate_limit_base_directory());
+                $this->assertNull(request_rate_limit_consume('invalid-directory', 1, 1.0));
+                try {
+                    request_rate_limit_consume('invalid-directory', 1, 1.0, null, null, 'required');
+                    $this->fail('Required rate-limit storage accepted invalid configuration');
+                } catch (RequestRateLimitStorageException) {
+                    $this->assertSame('', request_rate_limit_base_directory());
+                }
+            }
+        } finally {
+            $this->restoreRateLimitDirectoryEnvironment($previous);
+        }
+    }
+
     public function testBaseDirectoryUsesEnvironmentOverride(): void {
         $previous = getenv('PHP_RATE_LIMIT_DIRECTORY');
 
@@ -430,12 +463,15 @@ final class RequestRateLimitTest extends PHPUnit\Framework\TestCase {
         }
     }
 
-    public function testStringZeroEnvironmentOverrideIsNotTreatedAsEmpty(): void {
+    public function testStringZeroEnvironmentOverrideIsRejectedWithoutFallback(): void {
         $previous = getenv('PHP_RATE_LIMIT_DIRECTORY');
 
         try {
             putenv('PHP_RATE_LIMIT_DIRECTORY=0');
-            $this->assertSame('0', request_rate_limit_base_directory());
+            $this->assertSame('', request_rate_limit_base_directory());
+            $this->assertNull(request_rate_limit_consume('zero-directory', 1, 1.0));
+            $this->expectException(RequestRateLimitStorageException::class);
+            request_rate_limit_consume('zero-directory', 1, 1.0, null, null, 'required');
         } finally {
             $this->restoreRateLimitDirectoryEnvironment($previous);
         }
