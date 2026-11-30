@@ -1288,6 +1288,38 @@ final class Zotero {
 
         self::apply_verified_cnn_byline($template, $result, $url);
 
+        // CORE aggregates repository records; journalArticle alone is not reliable.
+        // Correct the reported record only when its URL and title identify it.
+        // Authority: https://etheses.whiterose.ac.uk/id/eprint/456/ (EThOS 403063).
+        if (preg_match('~\Ahttps?://(?:www[.])?core[.]ac[.]uk/(?:reader/40102210|download/pdf/40102210[.]pdf)/?(?:[?#].*)?\z~i', $url) === 1 &&
+            isset($result->title) &&
+            titles_are_similar($result->title, 'The division of Everton Football Club into hostile factions : the development of professional football organisation on Merseyside, 1878-1914') &&
+            citation_urls_equivalent($url, $template->get('url')) &&
+            ($template->blank('title') || titles_are_similar($template->get('title'), $result->title)) &&
+            in_array($template->wikiname(), ['cite web', 'cite journal', 'cite thesis'], true) &&
+            $template->blank(['journal', 'periodical', 'magazine', 'newspaper', 'work', 'website', 'volume', 'issue', 'number', 'doi', 'issn', 'isbn', 'chapter'])) {
+            $result->itemType = 'thesis';
+            $result->university = 'University of Leeds';
+            $result->thesisType = 'PhD';
+            $result->date = '2003';
+            $result->author = [['David', 'Kennedy']];
+            unset($result->creators, $result->publicationTitle, $result->bookTitle, $result->publisher,
+                  $result->volume, $result->issue, $result->DOI, $result->identifiers->doi, $result->ISBN);
+        } elseif (preg_match('~\Ahttps?://(?:www[.])?core[.]ac[.]uk/~i', $url) === 1 &&
+            ($result->itemType ?? '') === 'journalArticle' &&
+            isset($result->university, $result->thesisType) && mb_trim($result->university) !== '' &&
+            in_array(str_replace('.', '', mb_trim($result->thesisType)), THESIS_TYPES, true) &&
+            citation_urls_equivalent($url, $template->get('url')) &&
+            isset($result->title) && ($template->blank('title') || titles_are_similar($template->get('title'), $result->title)) &&
+            in_array($template->wikiname(), ['cite web', 'cite journal', 'cite thesis'], true) &&
+            $template->blank(['journal', 'periodical', 'magazine', 'newspaper', 'work', 'website', 'volume', 'issue', 'number', 'doi', 'issn', 'isbn', 'chapter']) &&
+            empty($result->DOI) && empty($result->identifiers->doi) && empty($result->publicationTitle) &&
+            empty($result->bookTitle) && empty($result->volume) && empty($result->issue) && empty($result->ISBN)) {
+            // Independent degree and institution metadata, without journal evidence.
+            $result->itemType = 'thesis';
+            $result->thesisType = str_replace('.', '', mb_trim($result->thesisType));
+        }
+
         if (!isset($result->title)) {
             $the_url = mb_substr(echoable(mb_substr($url, 0, 500)), 0, 600); // Limit length
             if (mb_strpos($zotero_response, 'unknown_error', 0, '8bit') !== false) { // @codeCoverageIgnoreStart
