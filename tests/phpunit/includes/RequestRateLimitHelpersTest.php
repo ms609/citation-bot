@@ -118,7 +118,9 @@ final class RequestRateLimitHelpersTest extends PHPUnit\Framework\TestCase {
     public function testDirectStateHelpersRejectUntrustedPathComponents(): void {
         $base = $this->newBase();
         $directory = big_run_prepare_state_directory($base);
-        $this->assertNotNull($directory);
+        if ($directory === null) {
+            throw new PHPUnit\Framework\AssertionFailedError('Failed to prepare the rate-limit state directory');
+        }
         foreach (['../outside', '/outside', 'arbitrary.lock', 'php://memory'] as $filename) {
             $this->assertFalse(big_run_open_lock_handle($base, $filename));
         }
