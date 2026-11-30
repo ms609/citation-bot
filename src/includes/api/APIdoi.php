@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/APIResponseGuard.php'; // @codeCoverageIgnore
 require_once __DIR__ . '/APISpieVolumeEditors.php'; // @codeCoverageIgnore
 require_once __DIR__ . '/APINistReport.php'; // @codeCoverageIgnore
+require_once __DIR__ . '/APISpringerLectureNotes.php'; // @codeCoverageIgnore
 require_once __DIR__ . '/APIAstmStandard.php'; // @codeCoverageIgnore
 require_once dirname(__DIR__) . '/RfcIdentifiers.php'; // @codeCoverageIgnore
 require_once __DIR__ . '/APIAclProceedings.php'; // @codeCoverageIgnore
@@ -167,6 +168,15 @@ function expand_by_doi(Template $template, bool $force = false): void {
                 }
                 enrich_nist_report($template, $doi, $crossRef, $crossRefNewAPI);
             }
+            $springer_candidate = springer_lecture_notes_candidate($doi, $crossRef);
+            $springer_verified = false;
+            if ($springer_candidate && in_array($template->wikiname(), ['cite book', 'citation', 'cite web'], true)) {
+                // Check the original evidence, even if generic import has not established both titles yet.
+                if (verified_springer_lecture_notes_series($template, $doi, $crossRef, $crossRefNewAPI, true) === '') {
+                    return;
+                }
+                $springer_verified = true;
+            }
             if (!$template->cookie_absent_rebuild_pending() && rfc_number_from_doi($doi) !== '') {
                 if (!rfc_crossref_identity_agrees($template, $doi, $crossRef, $crossRefNewAPI)) {
                     return;
@@ -274,7 +284,9 @@ function expand_by_doi(Template $template, bool $force = false): void {
                 $converted_proceedings_journal = true;
                 $journal_title = '';
             }
-            if (isCrossRefReviewConfusion($template, $crossRefNewAPI, $doi)) {
+            // A verified Springer chapter is not a journal review, even when
+            // the citation still stores its paper title in the title field.
+            if (!$springer_verified && isCrossRefReviewConfusion($template, $crossRefNewAPI, $doi)) {
                 report_info("Book review confusion rejected for doi:" . doi_link($doi) . " — not adding journal metadata to book citation");
                 return;
             }
@@ -331,7 +343,10 @@ function expand_by_doi(Template $template, bool $force = false): void {
             if ($is_spie_proceedings && ($template->wikiname() === 'cite book' ||
                 ($work_aliases_are_blank && $template->has('chapter')))) {
                 add_spie_proceedings_book_fields($template, $record_volume_title, $crossRefNewAPI->publisher ?? null);
-            } else {
+            } elseif ($springer_verified) {
+                // Both original evidence and the resulting chapter/book titles must agree.
+                enrich_springer_lecture_notes($template, $doi, $crossRef, $crossRefNewAPI);
+            } elseif (!$springer_candidate) {
                 $template->add_if_new('series', (string) $crossRef->series_title, 'crossref');
             }
             if (mb_strpos($doi, '10.7817/jameroriesoci') === false || (string) $crossRef->year !== '2021') { // 10.7817/jameroriesoci "re-published" everything in 2021
