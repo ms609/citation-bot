@@ -1334,7 +1334,6 @@ final class WikipediaBot {
             }
             session_write_close();
 
-            /** @psalm-taint-escape header */
             $authentication_url = oauth_authentication_url($return);
             header("Location: " . $authentication_url);
         }
