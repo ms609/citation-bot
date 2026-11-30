@@ -692,6 +692,31 @@ final class CitoidRateLimitRegressionTest extends testBaseClass {
         $this->assertFileExists($directory . '/rate.state');
     }
 
+    public function testInvalidLocalDirectoryOverridesFailBeforeOpeningFiles(): void {
+        $directory = $this->freshDirectory();
+        $throttle = new ReflectionMethod(Zotero::class, 'throttle_citoid_requests');
+        foreach (['', 'relative', 'https://example.invalid/lock', '//remote/lock',
+                  $directory . '/.', $directory . '/../' . basename($directory),
+                  $directory . '\\bad', $directory . "/\0bad"] as $invalid) {
+            $reason = null;
+            $this->assertFalse($throttle->invokeArgs(null, [$invalid, 0.0, &$reason]));
+            $this->assertSame('configuration-invalid', $reason);
+        }
+        $this->assertFileDoesNotExist($directory . '/rate.lock');
+        $this->assertFileDoesNotExist($directory . '/rate.state');
+        $this->assertSame([], self::pendingFiles($directory));
+    }
+
+    public function testValidatedLocalDirectoryDoesNotEncodeFilesystemCharacters(): void {
+        $validate = new ReflectionMethod(Zotero::class, 'citoid_validated_local_directory');
+        foreach (['/tmp/citoid?literal#name', '/tmp/citoid%20name', '/tmp/citoid name'] as $path) {
+            $this->assertSame($path, $validate->invoke(null, $path));
+        }
+        foreach (['relative', '//remote/lock', '/tmp/../lock', '/tmp/./lock'] as $path) {
+            $this->assertNull($validate->invoke(null, $path));
+        }
+    }
+
     /** Absolute aliases must not masquerade as the provisioned shared path. */
     public function testConfiguredSharedDirectoryRejectsDotDotAlias(): void {
         $directory = $this->freshDirectory();
