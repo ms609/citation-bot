@@ -19,12 +19,27 @@ const GENERATE_TEMPLATE_CLIENT_RATE_LIMIT_REFILL_PER_SECOND = 0.25;
 final class RequestRateLimitStorageException extends RuntimeException {
 }
 
+/** The deployment chooses the directory; callers must not supply request paths. */
+function request_rate_limit_is_local_directory(string $directory): bool {
+    return str_starts_with($directory, '/') &&
+        !str_starts_with($directory, '//') &&
+        !str_contains($directory, '\\') &&
+        preg_match('~[\x00-\x1f\x7f]~', $directory) === 0 &&
+        preg_match('~(?:\A|/)\.\.?(?:/|\z)~', $directory) === 0;
+}
+
+/**
+ * PHP_RATE_LIMIT_DIRECTORY is operator configuration, not a request parameter.
+ * Validate local path syntax before crossing the filesystem trust boundary.
+ * An invalid nonempty override must not silently select a different namespace.
+ *
+ * @psalm-taint-escape file
+ * @psalm-taint-escape ssrf
+ */
 function request_rate_limit_base_directory(): string {
     $env_val = getenv('PHP_RATE_LIMIT_DIRECTORY');
-    if (is_string($env_val) && $env_val !== '') {
-        return $env_val;
-    }
-    return sys_get_temp_dir();
+    $directory = is_string($env_val) && $env_val !== '' ? $env_val : sys_get_temp_dir();
+    return request_rate_limit_is_local_directory($directory) ? $directory : '';
 }
 
 /**
@@ -464,6 +479,9 @@ function big_run_state_directory(string $base_directory): string {
  * the effective process user (when POSIX ownership APIs are available).
  */
 function big_run_prepare_state_directory(string $base_directory): ?string {
+    if (!request_rate_limit_is_local_directory($base_directory)) {
+        return null;
+    }
     $state_directory = big_run_state_directory($base_directory);
     if (is_link($state_directory)) {
         return null;
