@@ -105,6 +105,39 @@ final class RequestRateLimitHelpersTest extends PHPUnit\Framework\TestCase {
         return $entries[$id];
     }
 
+    public function testValidatedLocalFilesystemPathRetainsLiteralFilenameCharacters(): void {
+        foreach (['/tmp/rate?literal#name', '/tmp/rate%20name', '/tmp/rate name'] as $path) {
+            $this->assertSame($path, request_rate_limit_validated_local_path($path));
+        }
+        foreach (['', 'relative', '//remote/path', 'https://example.invalid/path',
+                  '/tmp/../state', '/tmp/./state', '/tmp\\state', "/tmp/\0state"] as $path) {
+            $this->assertNull(request_rate_limit_validated_local_path($path));
+        }
+    }
+
+    public function testDirectStateHelpersRejectUntrustedPathComponents(): void {
+        $base = $this->newBase();
+        $directory = big_run_prepare_state_directory($base);
+        $this->assertNotNull($directory);
+        foreach (['../outside', '/outside', 'arbitrary.lock', 'php://memory'] as $filename) {
+            $this->assertFalse(big_run_open_lock_handle($base, $filename));
+        }
+        foreach (['', '../outside', 'bad/bucket', 'bad?bucket', str_repeat('a', 65)] as $bucket) {
+            $this->assertFalse(request_rate_limit_open_state_handle($directory, $bucket));
+        }
+        $this->assertFalse(request_rate_limit_open_state_handle($directory . '/..', 'outside'));
+        $this->assertFalse(big_run_read_state_file('relative/big-run.json', self::NOW)[3]);
+        $this->assertFalse(big_run_read_state_file($directory . '/other.json', self::NOW)[3]);
+        $this->assertFalse(big_run_read_state_file($directory . '/../big-run.json', self::NOW)[3]);
+        $this->assertFileDoesNotExist($base . '/outside');
+        $this->assertFileDoesNotExist($base . '/outside.json');
+        $this->assertFileDoesNotExist($directory . '/arbitrary.lock');
+        $this->assertTrue(big_run_read_state_file(big_run_state_path($base), self::NOW)[3]);
+        $handle = big_run_open_lock_handle($base, BIG_RUN_WORKER_LOCK_FILE);
+        $this->assertIsResource($handle);
+        fclose($handle);
+    }
+
     // ---- configuration parsing ----------------------------------------------
 
     public function testConfigIntAcceptsOnlyPlainDigitsInsideTheRange(): void {
