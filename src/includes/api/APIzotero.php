@@ -142,7 +142,11 @@ final class Zotero {
                     }
                     $result->author[$author_index][$name_index] = (string) $name_part;
                 }
+                if (array_any($result->author[$author_index], is_serialized_creator_placeholder(...))) {
+                    unset($result->author[$author_index]);
+                }
             }
+            $result->author = array_values($result->author);
         }
 
         if (isset($result->creators)) {
@@ -150,7 +154,7 @@ final class Zotero {
                 report_warning("Malformed Zotero response field 'creators' for URL " . echoable($url));
                 return false;
             }
-            foreach ($result->creators as $creator) {
+            foreach ($result->creators as $creator_index => $creator) {
                 if (!is_object($creator)) {
                     report_warning("Malformed Zotero response creator entry for URL " . echoable($url));
                     return false;
@@ -164,7 +168,13 @@ final class Zotero {
                         $creator->{$field} = (string) $creator->{$field};
                     }
                 }
+                if (is_serialized_creator_placeholder($creator->name ?? '') ||
+                    is_serialized_creator_placeholder($creator->firstName ?? '') ||
+                    is_serialized_creator_placeholder($creator->lastName ?? '')) {
+                    unset($result->creators[$creator_index]);
+                }
             }
+            $result->creators = array_values($result->creators);
         }
 
         return true;
