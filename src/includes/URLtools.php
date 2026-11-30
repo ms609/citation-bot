@@ -4,6 +4,7 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/RfcIdentifiers.php'; // @codeCoverageIgnore
 require_once __DIR__ . '/PmlrIdentifiers.php'; // @codeCoverageIgnore
 
 /**

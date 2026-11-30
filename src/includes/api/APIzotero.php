@@ -316,8 +316,8 @@ final class Zotero {
                 if ($template->has('osti')) {
                     self::expand_by_zotero($template, 'https://www.osti.gov/biblio/' . $template->get('osti'));
                 }
-                if ($template->has('rfc')) {
-                    self::expand_by_zotero($template, 'https://tools.ietf.org/html/rfc' . $template->get('rfc'));
+                if ($template->has('rfc') && rfc_citation_identity_agrees($template, $template->get('rfc'), true)) {
+                    self::expand_by_zotero($template, 'https://www.rfc-editor.org/rfc/rfc' . $template->get('rfc') . '.html', require_title_match: true);
                 }
                 if ($template->has('ssrn')) {
                     // Progressive backoff before SSRN Zotero calls to prevent rate limiting
@@ -1317,11 +1317,24 @@ final class Zotero {
         $verified_title = isset($result->itemType) && is_string($result->url ?? null) &&
             citation_urls_equivalent($url, $result->url) &&
             citation_urls_equivalent($url, $template->get('url'));
-        if (pmlr_volume_guard_required($template, $url, $result)) {
-            if (verified_pmlr_volume($template, $url, $result) === '') {
-                // A conflicting identity invalidates the entire response.
-                return;
-            }
+        $rfc_guard = rfc_citoid_guard_required($template, $url, $result);
+        $pmlr_guard = pmlr_volume_guard_required($template, $url, $result);
+
+        if ($rfc_guard && !rfc_citoid_identity_agrees($template, $url, $result)) {
+            // Quarantine the entire contradictory response before DOI promotion.
+            return;
+        }
+
+        if ($pmlr_guard && verified_pmlr_volume($template, $url, $result) === '') {
+            // A conflicting identity invalidates the entire response.
+            return;
+        }
+
+        if ($rfc_guard && !$title_only) {
+            enrich_rfc_from_citoid($template, $url, $result);
+        }
+
+        if ($pmlr_guard) {
             if (!$title_only) {
                 enrich_pmlr_volume($template, $url, $result);
             }
