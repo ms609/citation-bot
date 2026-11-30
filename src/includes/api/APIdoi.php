@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/APIResponseGuard.php'; // @codeCoverageIgnore
 require_once __DIR__ . '/APISpieVolumeEditors.php'; // @codeCoverageIgnore
+require_once __DIR__ . '/APINistReport.php'; // @codeCoverageIgnore
 require_once __DIR__ . '/APISpringerLectureNotes.php'; // @codeCoverageIgnore
 require_once __DIR__ . '/APIAstmStandard.php'; // @codeCoverageIgnore
 require_once dirname(__DIR__) . '/RfcIdentifiers.php'; // @codeCoverageIgnore
@@ -159,6 +160,13 @@ function expand_by_doi(Template $template, bool $force = false): void {
             $crossref_rest_doi = doi_json_scalar($crossRefNewAPI->DOI ?? null) ?? '';
             if ($template->cookie_absent_rebuild_pending() && !str_i_same($crossref_rest_doi, $doi)) {
                 $crossRefNewAPI = new stdClass();
+            }
+            if (!$template->cookie_absent_rebuild_pending() && $template->wikiname() === 'cite report' &&
+                nist_report_designation($doi) !== '') {
+                if (verified_nist_report_number($template, $doi, $crossRef, $crossRefNewAPI) === '') {
+                    return;
+                }
+                enrich_nist_report($template, $doi, $crossRef, $crossRefNewAPI);
             }
             $springer_candidate = springer_lecture_notes_candidate($doi, $crossRef);
             $springer_verified = false;
