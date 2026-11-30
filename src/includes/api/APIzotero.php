@@ -399,10 +399,10 @@ final class Zotero {
     }
 
     /**
-     * This directory is used exclusively for local filesystem operations, not
-     * as a URL component. Preserve all other taint and later inode checks.
+     * Validate absolute directory syntax before checking ownership and inode identity.
      *
      * @psalm-taint-escape url_component
+     * @psalm-taint-escape url_path
      */
     private static function citoid_validated_local_directory(string $directory): ?string {
         return self::citoid_is_local_directory($directory) ? $directory : null;

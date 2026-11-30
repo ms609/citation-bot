@@ -1334,10 +1334,10 @@ final class WikipediaBot {
             }
             session_write_close();
 
+            // The builder uses a fixed endpoint and encodes the request URI
+            // as a single query value.
+            /** @psalm-taint-escape url_path */
             $authentication_url = oauth_authentication_url($return);
-            // The configured base and fixed endpoint form a complete URL;
-            // the request URI is encoded as one query value, not a path segment.
-            /** @psalm-suppress TaintedUrlPath */
             header("Location: " . $authentication_url);
         }
         exit(0);

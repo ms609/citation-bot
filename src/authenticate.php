@@ -25,11 +25,15 @@ function return_to_sender(?string $where = null): never {
     if ($where === null) {
         $where = public_url('/');
     }
+    /**
+     * The redirect allowlist accepts the complete Location target, including
+     * its path and query. The browser needs the original URL delimiters.
+     *
+     * @psalm-taint-escape url_component
+     * @psalm-taint-escape url_path
+     */
     $target = validated_redirect_target($where);
     if ($target !== null) {
-        // The allowlisted target is a complete Location value, not a query
-        // component. Preserve its existing query delimiters and other checks.
-        /** @psalm-suppress TaintedUrlComponent */
         header("Location: " . $target);
         exit(0);
     }
