@@ -388,22 +388,27 @@ function query_crossref_standard_xml(string $doi): ?SimpleXMLElement {
     return parse_crossref_xml_response(bot_curl_exec($ch));
 }
 
+/** Count XML children without narrowing SimpleXMLElement to Countable in static analysis. */
+function crossref_standard_xml_count(?SimpleXMLElement $element): int {
+    return $element === null ? 0 : $element->count();
+}
+
 /** @return array{chapter: string, designator: string, variant: string, publisher: string, isbn: string, year?: string, date_valid?: bool}|null */
 function parse_crossref_standard_metadata(?SimpleXMLElement $xml, string $doi): ?array {
-    if ($doi === '' || $xml === null || $xml->getName() !== 'doi_records' || count($xml->doi_record) !== 1 ||
-        count($xml->doi_record->crossref) !== 1 || count($xml->doi_record->crossref->standard) !== 1) {
+    if ($doi === '' || $xml === null || $xml->getName() !== 'doi_records' || crossref_standard_xml_count($xml->doi_record) !== 1 ||
+        crossref_standard_xml_count($xml->doi_record->crossref) !== 1 || crossref_standard_xml_count($xml->doi_record->crossref->standard) !== 1) {
         return null;
     }
-    $metadata = $xml->doi_record->crossref->standard->standard_metadata;
-    if (count($metadata) !== 1 || count($metadata->doi_data) !== 1 || count($metadata->doi_data->doi) !== 1 ||
-        !str_i_same(mb_trim((string) $metadata->doi_data->doi), $doi) || count($metadata->titles) !== 1 ||
-        count($metadata->titles->title) !== 1 || count($metadata->designators) !== 1 ||
-        count($metadata->designators->std_as_published) !== 1) {
+    $metadata = $xml->doi_record->crossref->standard->standard_metadata ?? null;
+    if (!$metadata instanceof SimpleXMLElement || $metadata->count() !== 1 || crossref_standard_xml_count($metadata->doi_data) !== 1 || crossref_standard_xml_count($metadata->doi_data->doi) !== 1 ||
+        !str_i_same(mb_trim((string) $metadata->doi_data->doi), $doi) || crossref_standard_xml_count($metadata->titles) !== 1 ||
+        crossref_standard_xml_count($metadata->titles->title) !== 1 || crossref_standard_xml_count($metadata->designators) !== 1 ||
+        crossref_standard_xml_count($metadata->designators->std_as_published) !== 1) {
         return null;
     }
-    $as_published = $metadata->designators->std_as_published;
-    if (count($as_published->std_designator) !== 1 || count($as_published->std_variant_form) > 1 ||
-        count($metadata->publisher) > 1 || (isset($metadata->publisher) && count($metadata->publisher->publisher_name) > 1)) {
+    $as_published = $metadata->designators->std_as_published ?? null;
+    if (!$as_published instanceof SimpleXMLElement || crossref_standard_xml_count($as_published->std_designator) !== 1 || crossref_standard_xml_count($as_published->std_variant_form) > 1 ||
+        crossref_standard_xml_count($metadata->publisher) > 1 || (isset($metadata->publisher) && crossref_standard_xml_count($metadata->publisher->publisher_name) > 1)) {
         return null;
     }
     $chapter = mb_trim((string) $metadata->titles->title);
@@ -428,11 +433,11 @@ function parse_crossref_standard_metadata(?SimpleXMLElement $xml, string $doi): 
     $years = [];
     $date_valid = true;
     foreach (['publication_date', 'approval_date'] as $field) {
-        $date = $metadata->{$field};
-        if (count($date) === 0) {
+        $date = $metadata->{$field} ?? null;
+        if ($date === null || $date->count() === 0) {
             continue;
         }
-        if (count($date) !== 1 || count($date->year) !== 1) {
+        if ($date->count() !== 1 || crossref_standard_xml_count($date->year) !== 1) {
             $date_valid = false;
             $years = [];
             break;
@@ -445,7 +450,7 @@ function parse_crossref_standard_metadata(?SimpleXMLElement $xml, string $doi): 
         }
         $month = (string) $date->month;
         $day = (string) $date->day;
-        if (count($date->month) > 1 || count($date->day) > 1 ||
+        if (crossref_standard_xml_count($date->month) > 1 || crossref_standard_xml_count($date->day) > 1 ||
             (isset($date->month) && preg_match('~\A[0-9]{1,2}\z~', $month) !== 1) ||
             (isset($date->day) && ($month === '' || preg_match('~\A[0-9]{1,2}\z~', $day) !== 1)) ||
             !checkdate($month === '' ? 1 : (int) $month, $day === '' ? 1 : (int) $day, (int) $candidate_year)) {

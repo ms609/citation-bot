@@ -15,7 +15,9 @@ final class CrossrefStandardMetadataIntegrationTest extends testBaseClass {
         $this->with_function_stubs([
             'doi_works' => true, 'doi_active' => true, 'bot_curl_exec' => '', 'curl_exec' => false, 'sleep' => 0,
             'query_crossref_standard_xml' => $xml,
-            'query_crossref' => static function (): never { throw new LogicException('Unexpected generic Crossref lookup'); },
+            'query_crossref' => static function (): never {
+                throw new LogicException('Unexpected generic Crossref lookup');
+            },
         ], function () use ($doi, $title, $kind): void {
             $template = $this->make_citation('{{' . $kind . '|title=' . $title . '|doi=' . $doi . '}}');
             expand_by_doi($template, true);

@@ -1106,7 +1106,10 @@ final class Template
         return true;
     }
 
-    /** @param array{chapter: string, designation: string, title: string, publisher: string, isbn: string, year?: string} $standard */
+    /**
+     * @param string $doi
+     * @param array{chapter: string, designation: string, title: string, publisher: string, isbn: string, year?: string} $standard
+     */
     public function apply_verified_standard_atomically(string $doi, array $standard): bool {
         $original = [];
         foreach ($this->param as $parameter) {

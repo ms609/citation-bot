@@ -63,6 +63,9 @@ final class CrossrefStandardMetadataTest extends testBaseClass {
 
     public function testNonstandardAndEmptyRecords(): void {
         $this->assertNull(parse_crossref_standard_metadata(null, self::DOI));
+        $this->assertNull(parse_crossref_standard_metadata(new SimpleXMLElement('<doi_records/>'), self::DOI));
+        $this->assertNull(parse_crossref_standard_metadata(new SimpleXMLElement('<doi_records><doi_record/></doi_records>'), self::DOI));
+        $this->assertNull(parse_crossref_standard_metadata(new SimpleXMLElement('<doi_records><doi_record><crossref><standard/></crossref></doi_record></doi_records>'), self::DOI));
         $this->assertNull(parse_crossref_standard_metadata(new SimpleXMLElement('<doi_records><doi_record><crossref><journal/></crossref></doi_record></doi_records>'), self::DOI));
     }
 
