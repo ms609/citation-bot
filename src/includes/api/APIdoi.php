@@ -42,8 +42,9 @@ function expand_by_doi(Template $template, bool $force = false): void {
         $standard = query_ieee_standard($doi);
         if ($standard !== null) {
             apply_ieee_standard($template, $doi, $standard);
-            return;
         }
+        // Do not fall back to unchecked standard metadata.
+        return;
     }
     $spie_volume_title = '';
     $expand = $doi !== '' && ($force || $template->incomplete());
@@ -376,48 +377,209 @@ function expand_by_doi(Template $template, bool $force = false): void {
     return;
 }
 
-/** @return array{chapter: string, designation: string, title: string, publisher: string, isbn: string}|null */
-function query_ieee_standard(string $doi): ?array {
+/** Fetch the Unixref representation; OpenURL and REST omit the as-published designator. */
+function query_crossref_standard_xml(string $doi): ?SimpleXMLElement {
     static $ch = null;
     if ($ch === null) {
         $ch = bot_curl_init(1.0, [CURLOPT_USERAGENT => BOT_CROSSREF_USER_AGENT], 1024 * 1024);
     }
-    // OpenURL and REST JSON omit the as-published standard designator.
     curl_setopt($ch, CURLOPT_URL, 'https://api.crossref.org/works/' . doi_encode($doi) .
         '/transform/application/vnd.crossref.unixref+xml?mailto=' . CROSSREFUSERNAME);
-    $xml = parse_crossref_xml_response(bot_curl_exec($ch));
-    $metadata = $xml->doi_record->crossref->standard->standard_metadata ?? null;
-    if ($xml === null || $xml->getName() !== 'doi_records' || count($xml->doi_record) !== 1 ||
-        !$metadata instanceof SimpleXMLElement || $metadata->count() !== 1 ||
-        !str_i_same(mb_trim((string) $metadata->doi_data->doi), $doi)) {
-        return null;
-    }
+    return parse_crossref_xml_response(bot_curl_exec($ch));
+}
 
-    $chapter = mb_trim((string) $metadata->titles->title);
-    $as_published = $metadata->designators->std_as_published ?? null;
-    $designator = mb_trim((string) ($as_published->std_designator ?? ''));
-    if ($chapter === '' || preg_match('~\A[\p{L}\d][\p{L}\d .:/+()_-]*\z~u', $designator) !== 1 ||
-        preg_match('~\d~', $designator) !== 1) {
+/** Count XML children without narrowing SimpleXMLElement to Countable in static analysis. */
+function crossref_standard_xml_count(?SimpleXMLElement $element): int {
+    return $element === null ? 0 : $element->count();
+}
+
+/** @return array{chapter: string, designator: string, variant: string, publisher: string, isbn: string, year?: string, date_valid?: bool}|null */
+function parse_crossref_standard_metadata(?SimpleXMLElement $xml, string $doi): ?array {
+    if ($doi === '' || $xml === null || $xml->getName() !== 'doi_records' || crossref_standard_xml_count($xml->doi_record) !== 1 ||
+        crossref_standard_xml_count($xml->doi_record->crossref) !== 1 || crossref_standard_xml_count($xml->doi_record->crossref->standard) !== 1) {
         return null;
     }
+    $metadata = $xml->doi_record->crossref->standard->standard_metadata ?? null;
+    if (!$metadata instanceof SimpleXMLElement || $metadata->count() !== 1 || crossref_standard_xml_count($metadata->doi_data) !== 1 || crossref_standard_xml_count($metadata->doi_data->doi) !== 1 ||
+        !str_i_same(mb_trim((string) $metadata->doi_data->doi), $doi) || crossref_standard_xml_count($metadata->titles) !== 1 ||
+        crossref_standard_xml_count($metadata->titles->title) !== 1 || crossref_standard_xml_count($metadata->designators) !== 1 ||
+        crossref_standard_xml_count($metadata->designators->std_as_published) !== 1) {
+        return null;
+    }
+    $as_published = $metadata->designators->std_as_published ?? null;
+    if (!$as_published instanceof SimpleXMLElement || crossref_standard_xml_count($as_published->std_designator) !== 1 || crossref_standard_xml_count($as_published->std_variant_form) > 1 ||
+        crossref_standard_xml_count($metadata->publisher) > 1 || (isset($metadata->publisher) && crossref_standard_xml_count($metadata->publisher->publisher_name) > 1)) {
+        return null;
+    }
+    $chapter = mb_trim((string) $metadata->titles->title);
+    $designator = mb_trim((string) $as_published->std_designator);
+    if (!crossref_proceedings_title_valid($chapter) || preg_match('~\A[\p{L}\d][\p{L}\d .:/+()_-]*\z~u', $designator) !== 1 ||
+        preg_match('~\d~', $designator) !== 1 || !crossref_standard_balanced_parentheses($designator)) {
+        return null;
+    }
+    $isbns = [];
+    foreach ($metadata->isbn as $candidate) {
+        $isbn = mb_trim((string) $candidate);
+        if (crossref_proceedings_isbn_allowed($isbn)) {
+            $isbns[crossref_proceedings_isbn_key($isbn)] = $isbn;
+        } else {
+            $isbns = [];
+            break;
+        }
+    }
+    // Do not select an edition from multiple distinct ISBNs.
+    $isbn = count($isbns) === 1 ? array_values($isbns)[0] : '';
+    // Unixref standards can deposit an approval date instead of a publication date.
+    $years = [];
+    $date_valid = true;
+    foreach (['publication_date', 'approval_date'] as $field) {
+        $date = $metadata->{$field} ?? null;
+        if ($date === null || $date->count() === 0) {
+            continue;
+        }
+        if ($date->count() !== 1 || crossref_standard_xml_count($date->year) !== 1) {
+            $date_valid = false;
+            $years = [];
+            break;
+        }
+        $candidate_year = (string) $date->year;
+        if (preg_match('~\A[12][0-9]{3}\z~', $candidate_year) !== 1 || (int) $candidate_year > (int) date('Y') + 2) {
+            $date_valid = false;
+            $years = [];
+            break;
+        }
+        $month = (string) $date->month;
+        $day = (string) $date->day;
+        if (crossref_standard_xml_count($date->month) > 1 || crossref_standard_xml_count($date->day) > 1 ||
+            (isset($date->month) && preg_match('~\A[0-9]{1,2}\z~', $month) !== 1) ||
+            (isset($date->day) && ($month === '' || preg_match('~\A[0-9]{1,2}\z~', $day) !== 1)) ||
+            !checkdate($month === '' ? 1 : (int) $month, $day === '' ? 1 : (int) $day, (int) $candidate_year)) {
+            $date_valid = false;
+            $years = [];
+            break;
+        }
+        $years[] = $candidate_year;
+    }
+    $year = count(array_unique($years)) === 1 ? ($years[0] ?? '') : '';
+    return [
+        'chapter' => $chapter,
+        'designator' => $designator,
+        'variant' => mb_trim((string) $as_published->std_variant_form),
+        'publisher' => mb_trim((string) ($metadata->publisher->publisher_name ?? '')),
+        'isbn' => $isbn,
+        'year' => $year,
+        'date_valid' => $date_valid && count(array_unique($years)) <= 1,
+    ];
+}
+
+/** Reject a premature closing parenthesis even when total counts agree. */
+function crossref_standard_balanced_parentheses(string $value): bool {
+    $depth = 0;
+    foreach (mb_str_split($value) as $character) {
+        if ($character === '(') {
+            ++$depth;
+        } elseif ($character === ')' && --$depth < 0) {
+            return false;
+        }
+    }
+    return $depth === 0;
+}
+
+/** @return array{chapter: string, designation: string, title: string, publisher: string, isbn: string, year?: string}|null */
+function query_ieee_standard(string $doi): ?array {
+    return format_ieee_standard_metadata(parse_crossref_standard_metadata(query_crossref_standard_xml($doi), $doi));
+}
+
+/**
+ * @param array{chapter: string, designator: string, variant: string, publisher: string, isbn: string, year?: string, date_valid?: bool}|null $record
+ * @return array{chapter: string, designation: string, title: string, publisher: string, isbn: string, year?: string}|null
+ */
+function format_ieee_standard_metadata(?array $record): ?array {
+    if ($record === null || ($record['date_valid'] ?? true) === false ||
+        !in_array(mb_strtolower($record['publisher']), ['', 'ieee', 'institute of electrical and electronics engineers',
+            'the institute of electrical and electronics engineers', 'the institute of electrical and electronics engineers, inc.'], true) ||
+        !crossref_proceedings_title_valid($record['chapter'])) {
+        return null;
+    }
+    $designator = $record['designator'];
     $designation = mb_stripos($designator, 'IEEE ') === 0 ? $designator : 'IEEE Std ' . $designator;
-    $variant = mb_trim((string) ($as_published->std_variant_form ?? ''));
+    $variant = $record['variant'];
     // IEEE sometimes deposits a variant truncated in the middle of its revision history.
     $title = $designation;
     if (preg_match('~\A' . preg_quote($designation, '~') . ' \([^{}|<>]+\)\z~iu', $variant) === 1 &&
-        mb_substr_count($variant, '(') === mb_substr_count($variant, ')')) {
+        crossref_standard_balanced_parentheses($variant)) {
         $title = $variant;
     }
-    // Preserve the publisher's capitalization in the designation.
-    $title = sanitize_string($title);
-    $isbn = mb_trim((string) ($metadata->isbn[0] ?? ''));
     return [
-        'chapter' => $chapter,
+        'chapter' => $record['chapter'],
         'designation' => $designation,
-        'title' => $title,
-        'publisher' => mb_trim((string) $metadata->publisher->publisher_name),
-        'isbn' => isbn_valid($isbn) ? $isbn : '',
+        'title' => sanitize_string($title),
+        'publisher' => $record['publisher'],
+        'isbn' => $record['isbn'],
+        'year' => $record['year'] ?? '',
     ];
+}
+
+/** Reject malformed numeric calendar dates without reinterpreting textual citation dates. */
+function crossref_standard_calendar_date_valid(string $value): bool {
+    if (preg_match('~\A([1-9][0-9]{3})[-/]~', $value) !== 1) {
+        return true;
+    }
+    if (preg_match('~\A([1-9][0-9]{3})[-/]([0-9]{1,2})(?:[-/]([0-9]{1,2}))?\z~', $value, $parts) !== 1) {
+        return false;
+    }
+    return checkdate((int) $parts[2], (int) ($parts[3] ?? '1'), (int) $parts[1]);
+}
+
+/** Do not enrich a citation that already contains an impossible numeric date. */
+function crossref_standard_citation_dates_valid(Template $template): bool {
+    foreach (['date', 'year', 'publication-date', 'CITATION_BOT_PLACEHOLDER_date', 'CITATION_BOT_PLACEHOLDER_year'] as $field) {
+        if (!crossref_standard_calendar_date_valid($template->get_without_comments_and_placeholders($field))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * @param Template $template
+ * @param string $doi
+ * @param array{chapter: string, designation: string, title: string, publisher: string, isbn: string, year?: string} $standard
+ */
+function apply_ieee_standard(Template $template, string $doi, array $standard): void {
+    if (!str_i_same($template->get_without_comments_and_placeholders('doi'), $doi) ||
+        !crossref_standard_citation_dates_valid($template) ||
+        (!$template->blank('publisher') && !str_equivalent($template->get('publisher'), $standard['publisher'])) ||
+        !$template->blank_other_than_comments(array_diff(ISBN_ALIASES, ['isbn'])) ||
+        (!$template->blank('isbn') && (!crossref_proceedings_isbn_allowed($standard['isbn']) ||
+            crossref_proceedings_isbn_key($template->get('isbn')) !== crossref_proceedings_isbn_key($standard['isbn'])))) {
+        return;
+    }
+    foreach (['title', 'journal', 'chapter'] as $field) {
+        $raw = $template->get3($field);
+        if ($raw !== $template->get($field) || str_contains($raw, 'CITATION_BOT_PLACEHOLDER_COMMENT') || str_contains($raw, '<!--')) {
+            return;
+        }
+    }
+    $year = $standard['year'] ?? '';
+    foreach (['year', 'date', 'publication-date'] as $field) {
+        $value = $template->get_without_comments_and_placeholders($field);
+        if ($year !== '' && $value !== '' &&
+            (preg_match_all('~(?<![0-9])[12][0-9]{3}(?![0-9])~', $value, $years) !== 1 || $years[0][0] !== $year)) {
+            return;
+        }
+    }
+    foreach (CHAPTER_ALIASES_AND_SCRIPT as $field) {
+        if (!$template->blank($field) && ($field !== 'chapter' ||
+            !crossref_proceedings_titles_match($template->get_without_comments_and_placeholders($field), $standard['chapter']))) {
+            return;
+        }
+    }
+    if ($template->cookie_absent_rebuild_pending()) {
+        // Do not modify a pending citation rebuild through a staged conversion.
+        return;
+    }
+    $template->apply_verified_standard_atomically($doi, $standard);
 }
 
 /**
@@ -425,7 +587,7 @@ function query_ieee_standard(string $doi): ?array {
  * @param string $doi
  * @param array{chapter: string, designation: string, title: string, publisher: string, isbn: string} $standard
  */
-function apply_ieee_standard(Template $template, string $doi, array $standard): void {
+function apply_crossref_standard(Template $template, string $doi, array $standard): void {
     $title = $template->get_without_comments_and_placeholders('title');
     $journal = $template->get_without_comments_and_placeholders('journal');
     $title_is_chapter = $title !== '' && str_equivalent($title, $standard['chapter']);
