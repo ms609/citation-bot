@@ -252,6 +252,31 @@ final class PublicConfigTest extends PHPUnit\Framework\TestCase {
         }
     }
 
+    public function testAuthenticationRedirectKeepsReturnDataOutOfEndpointPath(): void {
+        putenv('PUBLIC_BASE_URL=https://public.example/tools/subdir/');
+        foreach (['/path/../other?x=1&return=other#fragment', '/%2F%2Fevil.invalid?x=%0d%0a',
+                  '/page?x=a+b&x=%2526', '/page?x=%3F%23%26'] as $return_path) {
+            $url = oauth_authentication_url($return_path);
+            $this->assertSame('https', parse_url($url, PHP_URL_SCHEME));
+            $this->assertSame('public.example', parse_url($url, PHP_URL_HOST));
+            $this->assertSame('/tools/subdir/authenticate.php', parse_url($url, PHP_URL_PATH));
+            $this->assertNull(parse_url($url, PHP_URL_FRAGMENT));
+            $this->assertSame('return=' . rawurlencode($return_path), parse_url($url, PHP_URL_QUERY));
+            $this->assertSame($url, validated_redirect_target($url));
+        }
+    }
+
+    public function testCompleteRedirectRetainsQueryButRejectsHeaderInjection(): void {
+        putenv('PUBLIC_BASE_URL=https://public.example/tools');
+        foreach (['/page?x=1&x=2#fragment', 'https://public.example/tools/page?a=1&b=2',
+                  'https://meta.wikimedia.org/w/index.php?title=Special:OAuth/authorize&oauth_token=abc'] as $url) {
+            $this->assertSame($url, validated_redirect_target($url));
+            $this->assertNull(validated_redirect_target($url . "\r\nLocation: https://evil.invalid"));
+        }
+        $this->assertNull(validated_redirect_target('https://public.example.evil.invalid/tools/page'));
+        $this->assertNull(validated_redirect_target('//evil.invalid/page'));
+    }
+
     public function testOauthCallbackWithoutReturnPathUsesConfiguredEndpoint(): void {
         putenv('PUBLIC_BASE_URL=https://public.example/tools/');
         $this->assertSame('https://public.example/tools/authenticate.php', oauth_callback_url(null));
