@@ -143,7 +143,7 @@ function springer_recovery_isbn_identity_agrees(string $doi_isbn, SimpleXMLEleme
 function springer_openurl_isbns(string $electronic, SimpleXMLElement $openurl): ?array {
     $isbns = [];
     foreach ($openurl->isbn as $node) {
-        if (!$node instanceof SimpleXMLElement || $node->xpath('./*') !== []) {
+        if ($node->xpath('./*') !== []) {
             return null;
         }
         $type = (string) $node['type'];
@@ -165,7 +165,9 @@ function springer_openurl_isbns(string $electronic, SimpleXMLElement $openurl): 
 
 /**
  * Check typed REST evidence against the DOI and any explicit OpenURL edition pair.
- * @param array<string, string> $openurl_isbns
+ * @param string $electronic Normalized electronic ISBN from the DOI
+ * @param object $rest Crossref REST record
+ * @param array<string, string> $openurl_isbns ISBNs keyed by their OpenURL type
  */
 function springer_typed_isbn_identity_agrees(string $electronic, object $rest, array $openurl_isbns): bool {
     if (!property_exists($rest, 'isbn-type')) {
