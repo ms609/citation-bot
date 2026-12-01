@@ -441,7 +441,10 @@ function expand_by_doi(Template $template, bool $force = false): void {
                     }
                 }
             }
-            $template->add_if_new('isbn', (string) $crossRef->isbn, 'crossref');
+            // A verified Springer edition pair does not identify an ISBN to insert.
+            if (!$springer_verified || count($crossRef->isbn) === 1) {
+                $template->add_if_new('isbn', (string) $crossRef->isbn, 'crossref');
+            }
             $template->add_if_new('journal', $journal_title); // add_if_new will format the title
             $crossref_volume_number = parse_decimal_integer_prefix($crossref_volume);
             if ($crossref_volume_number !== null && $crossref_volume_number > 0) {

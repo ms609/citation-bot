@@ -566,6 +566,7 @@ final class ZoteroTest extends testBaseClass {
         $response = json_encode(['DOI' => $preprint, 'type' => 'posted-content', 'title' => 'An Example Preprint'],
             JSON_THROW_ON_ERROR);
         $requests = 0;
+        /** @psalm-suppress UnusedFunctionCall */
         uopz_set_return(Zotero::class, 'zotero_request', '');
         try {
             $this->with_function_stubs([
@@ -588,6 +589,7 @@ final class ZoteroTest extends testBaseClass {
                 $this->assertSame($url, $template->get('url'));
             });
         } finally {
+            /** @psalm-suppress UnusedFunctionCall */
             uopz_unset_return(Zotero::class, 'zotero_request');
         }
     }

@@ -284,19 +284,26 @@ final class SpringerChapterRecoveryTest extends testBaseClass {
     }
 
     #[DataProvider('springerRestResponseCases')]
-    public function testS2cidRecoveryThroughRestParser(string $response, int $httpCode, bool $expected, bool $ok = true): void {
-        $xml = new SimpleXMLElement('<query><doi>' . self::DOI . '</doi><article_title>' . self::PAPER .
-            '</article_title><volume_title>' . self::BOOK . '</volume_title><series_title>' . self::SERIES .
-            '</series_title><isbn>978-3-540-78645-0</isbn><year>2008</year><volume>4956</volume>' .
-            '<first_page>663</first_page><last_page>668</last_page></query>');
+    public function testS2cidRecoveryThroughCrossrefParsers(string $response, int $httpCode, bool $expected, bool $ok = true): void {
+        $xml = '<crossref_result xmlns="http://www.crossref.org/qrschema/2.0"><query_result><body><query status="resolved">' .
+            '<doi>' . self::DOI . '</doi><article_title>' . self::PAPER . '</article_title><volume_title>' . self::BOOK .
+            '</volume_title><series_title>' . self::SERIES . '</series_title>' .
+            '<isbn type="print">978-3-540-78645-0</isbn><isbn type="electronic">978-3-540-78646-7</isbn>' .
+            '<year media_type="print">2008</year><volume>4956</volume>' .
+            '<first_page>663</first_page><last_page>668</last_page></query></body></query_result></crossref_result>';
         $s2Response = '{"externalIds":{"DOI":"' . self::DOI . '"}}';
         $this->with_function_stubs([
             'doi_works' => true, 'doi_active' => true, 'bot_curl_exec_withFalse' => false, 'curl_exec' => false,
-            'sleep' => 0, 'usleep' => null, 'query_crossref' => $xml,
+            'sleep' => 0, 'usleep' => null,
             'bot_curl_last_transfer' => ['ok' => $ok, 'errno' => $ok ? 0 : 18, 'error' => '', 'http_code' => $httpCode],
-            'bot_curl_exec' => static fn (CurlHandle $ch): string => str_contains(
-                (string) curl_getinfo($ch, CURLINFO_EFFECTIVE_URL), 'api.crossref.org/v1/works/'
-            ) ? $response : '',
+            'bot_curl_exec' => static function (CurlHandle $ch) use ($xml, $response): string {
+                $url = (string) curl_getinfo($ch, CURLINFO_EFFECTIVE_URL);
+                return match (true) {
+                    str_starts_with($url, 'https://www.crossref.org/openurl/') => $xml,
+                    str_starts_with($url, 'https://api.crossref.org/v1/works/') => $response,
+                    default => '',
+                };
+            },
             'semanticscholar_request' => static fn (string $url): string => str_contains($url, 'fields=externalIds') ? $s2Response : '',
         ], function () use ($expected): void {
             $citation = $this->process_citation('{{cite web|s2cid=1090322}}');
@@ -317,6 +324,10 @@ final class SpringerChapterRecoveryTest extends testBaseClass {
             'DOI' => self::DOI, 'type' => 'book-chapter', 'title' => [self::PAPER], 'subtitle' => [],
             'container-title' => [self::SERIES, self::BOOK], 'publisher' => 'Springer Berlin Heidelberg',
             'ISBN' => ['9783540786450', '9783540786467'], 'issued' => ['date-parts' => [[null]]], 'page' => '663-668',
+            'isbn-type' => [
+                ['type' => 'print', 'value' => '9783540786450'],
+                ['type' => 'electronic', 'value' => '9783540786467'],
+            ],
         ];
         return [
             'no REST response' => ['', 0, true],
@@ -324,6 +335,12 @@ final class SpringerChapterRecoveryTest extends testBaseClass {
             'REST rate limited' => ['Too many requests', 429, true],
             'matching record with the reported missing year' => [
                 json_encode(['status' => 'ok', 'message' => $identity], JSON_THROW_ON_ERROR), 200, true,
+            ],
+            'conflicting typed print ISBN' => [
+                json_encode(['status' => 'ok', 'message' => array_replace($identity, ['isbn-type' => [
+                    ['type' => 'print', 'value' => '9780262033848'],
+                    ['type' => 'electronic', 'value' => '9783540786467'],
+                ]])], JSON_THROW_ON_ERROR), 200, false,
             ],
             'empty successful REST response' => ['', 200, false],
             'failed HTTP 200 transfer with parseable JSON' => [json_encode(['status' => 'ok', 'message' => $identity], JSON_THROW_ON_ERROR), 200, false, false],
@@ -345,10 +362,10 @@ final class SpringerChapterRecoveryTest extends testBaseClass {
     }
 
     #[DataProvider('springerOpenUrlEvidenceCases')]
-    public function testSpringerOpenUrlEvidence(string $paper, string $type, string $isbn, bool $restAvailable, bool $convert): void {
+    public function testSpringerOpenUrlEvidence(string $paper, string $type, string $isbn, bool $restAvailable, bool $convert, string $extraIsbn = ''): void {
         $xml = '<query><doi>' . self::DOI . '</doi><article_title>' . htmlspecialchars($paper) .
             '</article_title><volume_title>' . self::BOOK . '</volume_title><series_title>' . self::SERIES .
-            '</series_title><isbn type="' . $type . '">' . $isbn . '</isbn><year>2008</year><volume>4956</volume></query>';
+            '</series_title><isbn type="' . $type . '">' . $isbn . '</isbn>' . $extraIsbn . '<year>2008</year><volume>4956</volume></query>';
         $rest = $restAvailable ? (object) ['DOI' => self::DOI, 'type' => 'book-chapter', 'title' => [$paper],
             'container-title' => [self::SERIES, self::BOOK], 'ISBN' => ['9783540786450', '9783540786467'],
             'isbn-type' => [(object) ['type' => 'print', 'value' => '9783540786450'],
@@ -356,16 +373,19 @@ final class SpringerChapterRecoveryTest extends testBaseClass {
         $this->with_function_stubs([
             'doi_works' => true, 'doi_active' => true, 'bot_curl_exec' => '', 'curl_exec' => false, 'sleep' => 0,
             'query_crossref' => static fn (): SimpleXMLElement => new SimpleXMLElement($xml), 'query_crossref_newapi' => $rest,
-        ], function () use ($paper, $convert, $restAvailable): void {
+        ], function () use ($paper, $convert, $restAvailable, $extraIsbn): void {
             $template = $this->process_citation('{{cite web|doi=' . self::DOI . '}}');
             $this->assertSame($convert ? 'cite book' : 'cite web', $template->wikiname());
             $this->assertSame($convert ? self::BOOK : '', $template->get('title'));
             $this->assertSame($convert ? $paper : '', $template->get('chapter'));
             $this->assertSame($convert && $restAvailable ? self::SERIES : '', $template->get('series'));
+            if ($convert && $extraIsbn !== '') {
+                $this->assertSame('', $template->get('isbn'));
+            }
         });
     }
 
-    /** @return array<string, array{string, string, string, bool, bool}> */
+    /** @return array<string, array{string, string, string, bool, bool, 5?: string}> */
     public static function springerOpenUrlEvidenceCases(): array {
         $paper = self::PAPER;
         $formatted = 'Improved Simulation of H<sub>2</sub> Transport';
@@ -379,6 +399,24 @@ final class SpringerChapterRecoveryTest extends testBaseClass {
             'matching electronic ISBN with REST' => [$paper, 'electronic', $electronic, true, true],
             'REST lists the XML electronic ISBN as print' => [$paper, 'electronic', $print, true, false],
             'matching print ISBN with REST' => [$paper, 'print', $print, true, true],
+            'print and electronic ISBNs with REST' => [
+                $paper, 'print', $print, true, true, '<isbn type="electronic">' . $electronic . '</isbn>',
+            ],
+            'electronic and print ISBNs with REST' => [
+                $paper, 'electronic', $electronic, true, true, '<isbn type="print">' . $print . '</isbn>',
+            ],
+            'conflicting electronic ISBN after print' => [
+                $paper, 'print', $print, false, false, '<isbn type="electronic">9780262033848</isbn>',
+            ],
+            'unconfirmed print ISBN' => [
+                $paper, 'electronic', $electronic, true, false, '<isbn type="print">9780262033848</isbn>',
+            ],
+            'duplicate edition' => [
+                $paper, 'electronic', $electronic, false, false, '<isbn type="electronic">' . $electronic . '</isbn>',
+            ],
+            'nested ISBN element' => [
+                $paper, 'electronic', $electronic, false, false, '<isbn type="print">' . $print . '<x:n xmlns:x="urn:test"/></isbn>',
+            ],
             'verified simple formatting' => [$formatted, 'electronic', $electronic, true, true],
             'same formatting during REST outage' => [$formatted, 'electronic', $electronic, false, false],
             'unapproved markup with matching REST' => [
