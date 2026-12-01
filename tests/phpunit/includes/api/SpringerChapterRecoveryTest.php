@@ -70,6 +70,10 @@ final class SpringerChapterRecoveryTest extends testBaseClass {
                 'isbn-type' => [(object) ['type' => 'print', 'value' => '9783540786450'],
                     (object) ['type' => 'electronic', 'value' => '9783540786467']], 'volume' => '9999',
             ], '', '', true],
+            'typed print ISBN absent from the flat list during limited recovery' => [[
+                'isbn-type' => [(object) ['type' => 'print', 'value' => '9780262033848'],
+                    (object) ['type' => 'electronic', 'value' => '9783540786467']], 'volume' => '9999',
+            ], '', '', false],
             'conflicting duplicate electronic ISBNs' => [[
                 'isbn-type' => [(object) ['type' => 'electronic', 'value' => '9783540786467'],
                     (object) ['type' => 'electronic', 'value' => '9780262033848']],
@@ -370,15 +374,26 @@ final class SpringerChapterRecoveryTest extends testBaseClass {
         ];
     }
 
+    /**
+     * @param string $paper
+     * @param string $type
+     * @param string $isbn
+     * @param bool $restAvailable
+     * @param bool $convert
+     * @param string $extraIsbn
+     * @param array<string, mixed> $rest_overrides
+     */
     #[DataProvider('springerOpenUrlEvidenceCases')]
-    public function testSpringerOpenUrlEvidence(string $paper, string $type, string $isbn, bool $restAvailable, bool $convert, string $extraIsbn = ''): void {
+    public function testSpringerOpenUrlEvidence(
+        string $paper, string $type, string $isbn, bool $restAvailable, bool $convert, string $extraIsbn = '', array $rest_overrides = []
+    ): void {
         $xml = '<query><doi>' . self::DOI . '</doi><article_title>' . htmlspecialchars($paper) .
             '</article_title><volume_title>' . self::BOOK . '</volume_title><series_title>' . self::SERIES .
             '</series_title><isbn type="' . $type . '">' . $isbn . '</isbn>' . $extraIsbn . '<year>2008</year><volume>4956</volume></query>';
-        $rest = $restAvailable ? (object) ['DOI' => self::DOI, 'type' => 'book-chapter', 'title' => [$paper],
+        $rest = $restAvailable ? (object) array_replace(['DOI' => self::DOI, 'type' => 'book-chapter', 'title' => [$paper],
             'container-title' => [self::SERIES, self::BOOK], 'ISBN' => ['9783540786450', '9783540786467'],
             'isbn-type' => [(object) ['type' => 'print', 'value' => '9783540786450'],
-                (object) ['type' => 'electronic', 'value' => '9783540786467']], 'volume' => '4956'] : new stdClass();
+                (object) ['type' => 'electronic', 'value' => '9783540786467']], 'volume' => '4956'], $rest_overrides) : new stdClass();
         $this->with_function_stubs([
             'doi_works' => true, 'doi_active' => true, 'bot_curl_exec' => '', 'curl_exec' => false, 'sleep' => 0,
             'query_crossref' => static fn (): SimpleXMLElement => new SimpleXMLElement($xml), 'query_crossref_newapi' => $rest,
@@ -394,12 +409,16 @@ final class SpringerChapterRecoveryTest extends testBaseClass {
         });
     }
 
-    /** @return array<string, array{string, string, string, bool, bool, 5?: string}> */
+    /** @return array<string, array{string, string, string, bool, bool, 5?: string, 6?: array<string, mixed>}> */
     public static function springerOpenUrlEvidenceCases(): array {
         $paper = self::PAPER;
         $formatted = 'Improved Simulation of H<sub>2</sub> Transport';
         $electronic = '9783540786467';
         $print = '9783540786450';
+        $other_print = '9780262033848';
+        $conflicting_print = ['ISBN' => [$electronic, $print, $other_print], 'isbn-type' => [
+            (object) ['type' => 'electronic', 'value' => $electronic], (object) ['type' => 'print', 'value' => $other_print],
+        ]];
         return [
             'matching electronic ISBN during outage' => [$paper, 'electronic', $electronic, false, true],
             'conflicting electronic ISBN during outage' => [$paper, 'electronic', '9780262033848', false, false],
@@ -408,6 +427,14 @@ final class SpringerChapterRecoveryTest extends testBaseClass {
             'matching electronic ISBN with REST' => [$paper, 'electronic', $electronic, true, true],
             'REST lists the XML electronic ISBN as print' => [$paper, 'electronic', $print, true, false],
             'matching print ISBN with REST' => [$paper, 'print', $print, true, true],
+            'lone OpenURL print ISBN conflicts with typed REST print ISBN' => [$paper, 'print', $print, true, false, '', $conflicting_print],
+            'same print conflict during limited recovery' => [$paper, 'print', $print, true, false, '', $conflicting_print + ['issued' => null]],
+            'typed print ISBN absent from the flat list' => [$paper, 'electronic', $electronic, true, false, '', array_replace(
+                $conflicting_print, ['ISBN' => [$electronic, $print]]
+            )],
+            'REST also calls the electronic ISBN print' => [$paper, 'electronic', $electronic, true, false, '', ['isbn-type' => [
+                (object) ['type' => 'electronic', 'value' => $electronic], (object) ['type' => 'print', 'value' => $electronic],
+            ]]],
             'print and electronic ISBNs with REST' => [
                 $paper, 'print', $print, true, true, '<isbn type="electronic">' . $electronic . '</isbn>',
             ],

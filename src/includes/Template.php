@@ -517,6 +517,20 @@ final class Template
         return $this->cookie_absent_original_parameters !== null;
     }
 
+    /** @return list<string> */
+    public function cookie_absent_original_values(string $name): array {
+        $values = [];
+        foreach ($this->cookie_absent_original_parameters ?? [] as $parameter) {
+            if (str_i_same($parameter->param, $name)) {
+                $value = $this->cookie_absent_parameter_value($parameter);
+                if ($value !== '') {
+                    $values[] = $value;
+                }
+            }
+        }
+        return $values;
+    }
+
     public function accept_cookie_absent_doi_metadata(string $record_doi, string ...$titles): bool {
         if (!$this->cookie_absent_rebuild_pending()) {
             return true;
@@ -1267,14 +1281,18 @@ final class Template
         ob_start();
         try {
             if ($acm) {
+                $staged_titles = [];
                 foreach ([$prefix . 'title' => $paper, $prefix . 'journal' => $volume_title] as $field => $title) {
                     if ($working->blank_other_than_comments($field)) {
                         $title = wikify_external_text($title);
                         if ($title === '' || !$working->add($field, $title)) {
                             return false;
                         }
+                        $staged_titles[$field] = $title;
                     }
                 }
+                $paper = $staged_titles[$prefix . 'title'] ?? $paper;
+                $volume_title = $staged_titles[$prefix . 'journal'] ?? $volume_title;
             }
             if (!convert_acm_proceedings_journal($working, $paper, $volume_title, $isbn)) {
                 return false;
@@ -1286,12 +1304,12 @@ final class Template
                 !$working->add_if_new('publisher', 'Association for Computational Linguistics', 'crossref')) {
                 return false;
             }
-            $titles_match = $acm ? 'str_equivalent' : 'crossref_proceedings_titles_match';
             if ($working->wikiname() !== 'cite book' ||
                 ($acl && (!str_i_same($working->get('publisher'), 'Association for Computational Linguistics') ||
                     !$working->blank_other_than_comments(ISBN_ALIASES))) ||
-                !$titles_match($working->get('chapter'), $paper) ||
-                !$titles_match($working->get('title'), $volume_title) ||
+                !crossref_proceedings_titles_match($working->get('chapter'), $paper) ||
+                (!crossref_proceedings_titles_match($working->get('title'), $volume_title) &&
+                    (!$acm || !crossref_proceedings_titles_match($working->get('title'), wikify_external_text($volume_title)))) ||
                 ($has_isbn && crossref_proceedings_isbn_key($working->get('isbn')) !== $isbn_key) ||
                 !$working->blank([...WORK_ALIASES, ...ISSUE_ALIASES, 'issn', 'eissn',
                     'CITATION_BOT_PLACEHOLDER_title', 'CITATION_BOT_PLACEHOLDER_journal'])) {

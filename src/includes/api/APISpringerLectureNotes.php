@@ -141,7 +141,7 @@ function springer_recovery_isbn_identity_agrees(string $doi_isbn, SimpleXMLEleme
             return false;
         }
     }
-    return springer_typed_isbn_identity_agrees($electronic, $rest, $xml_isbns);
+    return springer_typed_isbn_identity_agrees($electronic, $rest, $xml_isbns, $valid);
 }
 
 /**
@@ -172,12 +172,13 @@ function springer_openurl_isbns(string $electronic, SimpleXMLElement $openurl): 
 }
 
 /**
- * Check typed REST evidence against the DOI and any explicit OpenURL edition pair.
+ * Check typed REST evidence against the DOI, OpenURL edition labels and the flat REST list.
  * @param string $electronic Normalized electronic ISBN from the DOI
  * @param object $rest Crossref REST record
  * @param array<string, string> $openurl_isbns ISBNs keyed by their OpenURL type
+ * @param list<string> $rest_keys Valid ISBN keys from the flat REST list
  */
-function springer_typed_isbn_identity_agrees(string $electronic, object $rest, array $openurl_isbns): bool {
+function springer_typed_isbn_identity_agrees(string $electronic, object $rest, array $openurl_isbns, array $rest_keys): bool {
     if (!property_exists($rest, 'isbn-type')) {
         return true;
     }
@@ -185,8 +186,7 @@ function springer_typed_isbn_identity_agrees(string $electronic, object $rest, a
     if (!is_array($typed) || !array_is_list($typed)) {
         return false;
     }
-    $print = isset($openurl_isbns['print'], $openurl_isbns['electronic']) ?
-        crossref_proceedings_isbn_key($openurl_isbns['print']) : '';
+    $print = crossref_proceedings_isbn_key($openurl_isbns['print'] ?? '');
     foreach ($typed as $entry) {
         if (!is_object($entry) || !is_string($entry->type ?? null) || !is_string($entry->value ?? null) ||
             !crossref_proceedings_isbn_allowed($entry->value)) {
@@ -195,8 +195,9 @@ function springer_typed_isbn_identity_agrees(string $electronic, object $rest, a
         $type = mb_strtolower($entry->type);
         $key = crossref_proceedings_isbn_key($entry->value);
         if (!in_array($type, ['print', 'electronic'], true) ||
+            (property_exists($rest, 'ISBN') && !in_array($key, $rest_keys, true)) ||
             ($type === 'electronic' && $key !== $electronic) ||
-            ($type === 'print' && $print !== '' && $key !== $print)) {
+            ($type === 'print' && ($key === $electronic || ($print !== '' && $key !== $print)))) {
             return false;
         }
     }
@@ -354,7 +355,7 @@ function springer_lecture_notes_isbn_agrees(Template $template, string $doi, Sim
     }
     $doi_key = crossref_proceedings_isbn_key($matches[1]);
     $xml_isbns = springer_openurl_isbns($doi_key, $openurl);
-    if ($xml_isbns === null || !springer_typed_isbn_identity_agrees($doi_key, $rest, $xml_isbns)) {
+    if ($xml_isbns === null) {
         return false;
     }
     $rest_isbns = $rest->ISBN ?? [];
@@ -368,7 +369,8 @@ function springer_lecture_notes_isbn_agrees(Template $template, string $doi, Sim
         }
         $rest_keys[] = crossref_proceedings_isbn_key($isbn);
     }
-    if ($rest_keys !== [] && !in_array($doi_key, $rest_keys, true)) {
+    if (($rest_keys !== [] && !in_array($doi_key, $rest_keys, true)) ||
+        !springer_typed_isbn_identity_agrees($doi_key, $rest, $xml_isbns, $rest_keys)) {
         return false;
     }
     $xml_keys = [];

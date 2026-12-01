@@ -78,6 +78,9 @@ existing citation agree on publication identity. Title matching is case-sensitiv
 only adjacent documented publication years and verified numeric page ranges are accepted.
 ACM proceedings use the same Crossref identity, ISBN, and locator checks. An
 exact proceedings title can support conversion when the ISBN is absent.
+With a matching ISBN, a supplied journal title may be corrected when its final
+word is missing a plural s. Supplied paper titles and book titles must match
+with case and punctuation preserved.
 Conversion and ISBN addition are staged together so an existing identifier or
 link survives. DOI content negotiation rejects a supplied DOI for another work
 and does not substitute a single record for targeted publisher verification.
@@ -88,6 +91,8 @@ or confirms the identity with unusable optional metadata. A valid conflicting
 ISBN list prevents recovery. An empty successful
 REST response cannot establish identity. Recognized NIST report and RFC DOIs
 require the targeted Crossref checks regardless of citation template.
+A NIST citation with a cookieAbsent placeholder can be rebuilt after both
+Crossref records verify the report and the original citation evidence agrees.
 
 ## Web Interface vs. Gadget: Slow Mode Differences
 

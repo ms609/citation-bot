@@ -31,6 +31,67 @@ final class NistReportIntegrationTest extends testBaseClass {
     }
 
     /**
+     * @param string $name
+     * @param array<string, mixed>|null $rest_overrides
+     * @param string $extra
+     * @param bool $rebuild
+     */
+    #[DataProvider('cookieAbsentReportCases')]
+    public function testCookieAbsentReportRebuild(string $name, ?array $rest_overrides, string $extra, bool $rebuild): void {
+        $doi = '10.6028/NIST.SP.800-53r5';
+        $paper = 'Security and Privacy Controls for Information Systems and Organizations';
+        $publisher = 'National Institute of Standards and Technology';
+        $url = 'https://example.com/action/cookieAbsent';
+        $xml = '<query><doi type="report-paper_title">' . $doi . '</doi><volume_title>' . $paper .
+            '</volume_title><year media_type="online">2020</year></query>';
+        $rest = $rest_overrides === null ? new stdClass() : (object) array_replace([
+            'DOI' => $doi, 'title' => [$paper], 'type' => 'report', 'publisher' => $publisher,
+            'issued' => (object) ['date-parts' => [[2020, 9, 23]]],
+        ], $rest_overrides);
+        $this->with_function_stubs([
+            'doi_works' => true, 'doi_active' => true, 'bot_curl_exec' => '', 'curl_exec' => false, 'sleep' => 0,
+            'query_crossref' => static fn (): SimpleXMLElement => new SimpleXMLElement($xml), 'query_crossref_newapi' => $rest,
+        ], function () use ($name, $doi, $paper, $publisher, $url, $extra, $rebuild): void {
+            $input = '{{' . $name . '|doi=' . $doi . '|url=' . $url . $extra . '}}';
+            $before = $this->make_citation($input);
+            $citation = $this->process_citation($input);
+            $this->assertSame($doi, $citation->get('doi'));
+            if (!$rebuild) {
+                $this->assertSame($url, $citation->get('url'));
+                foreach (['title', 'publisher', 'number', 'chapter-url'] as $field) {
+                    $this->assertSame($before->get($field), $citation->get($field));
+                }
+                $this->assertTrue($citation->blank(['date', 'year']));
+                return;
+            }
+            $this->assertSame($name === 'cite web' ? 'cite document' : $name, $citation->wikiname());
+            $this->assertSame($paper, $citation->get('title'));
+            $this->assertSame($publisher, $citation->get('publisher'));
+            $this->assertSame('2020', $citation->get('date'));
+            $this->assertSame($name === 'cite report' ? 'NIST SP 800-53, Rev. 5' : '', $citation->get('number'));
+            $this->assertTrue($citation->blank(['url', 'chapter']));
+        });
+    }
+
+    /** @return array<string, array{string, array<string, mixed>|null, string, bool}> */
+    public static function cookieAbsentReportCases(): array {
+        return [
+            'verified report' => ['cite report', [], '', true],
+            'verified report cited as a web page' => ['cite web', [], '', true],
+            'original publisher and edition agree' => ['cite report', [],
+                '|number=NIST SP 800-53, Rev. 5|publisher=National Institute of Standards and Technology', true],
+            'missing REST' => ['cite report', null, '', false],
+            'conflicting REST DOI' => ['cite report', ['DOI' => '10.6028/NIST.SP.800-53r4'], '', false],
+            'conflicting REST title' => ['cite report', ['title' => ['An Unrelated Report']], '', false],
+            'conflicting original title' => ['cite report', [], '|title=An Unrelated Report', false],
+            'conflicting original edition' => ['cite report', [], '|number=NIST SP 800-53, Rev. 4', false],
+            'conflicting original publisher' => ['cite report', [], '|publisher=Other Publisher', false],
+            'conflicting original PDF link' => ['cite report', [],
+                '|chapter-url=https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r4.pdf', false],
+        ];
+    }
+
+    /**
      * @param string $extraXml
      * @param array<string, mixed> $overrides
      * @param string $name

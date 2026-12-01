@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+const NIST_REPORT_PUBLISHER = 'National Institute of Standards and Technology';
+
 /** Extract a report identifier without changing the DOI's revision or supplement. */
 function nist_report_designation(string $doi): string {
     if (preg_match('~\A10\.6028/NIST\.(SP|IR|TN|FIPS)\.([0-9]{1,5}[A-Za-z]?(?:-[0-9]{1,5}[A-Za-z]?)*(?:r[1-9][0-9]*)?(?:-upd[1-9][0-9]*)?)\z~i', $doi, $matches) !== 1) {
@@ -20,7 +22,7 @@ function verified_nist_report_number(Template $template, string $doi, SimpleXMLE
     $titles = $record->title ?? null;
     $record_doi = $record->DOI ?? null;
     $publisher = $record->publisher ?? null;
-    if ($designation === '' || $template->cookie_absent_rebuild_pending() ||
+    if ($designation === '' ||
         !str_i_same($template->get_without_comments_and_placeholders('doi'), $doi) ||
         ($record->type ?? null) !== 'report' || !is_string($record_doi) || !str_i_same($record_doi, $doi) ||
         count($openurl->doi) !== 1 || !str_i_same((string) $openurl->doi, $doi) ||
@@ -37,21 +39,27 @@ function verified_nist_report_number(Template $template, string $doi, SimpleXMLE
         (!$template->blank_other_than_comments('title') &&
             !crossref_proceedings_titles_match($titles[0], $template->get_without_comments_and_placeholders('title'))) ||
         !is_string($publisher) ||
-        !str_i_same($publisher, 'National Institute of Standards and Technology') ||
+        !str_i_same($publisher, NIST_REPORT_PUBLISHER) ||
         !$template->blank_other_than_comments(['issue', 'id', 'publication-number', 'report-number',
             'CITATION_BOT_PLACEHOLDER_number', 'CITATION_BOT_PLACEHOLDER_issue']) ||
         (!$template->blank('publisher') && !str_i_same($template->get('publisher'), $publisher))) {
         return '';
     }
-    foreach (['url', 'conference-url', 'conferenceurl', ...CHAPTER_URL_ALIASES] as $field) {
-        $url = $template->get_without_comments_and_placeholders($field);
-        if (preg_match('~\Ahttps?://(?:dx\.)?doi\.org\.?(?::[0-9]+)?/([^?#]+)~i', $url, $parts) === 1 &&
-            !str_i_same(rawurldecode($parts[1]), $doi)) {
+    foreach ($template->cookie_absent_original_values('publisher') as $original_publisher) {
+        if (!str_i_same($original_publisher, NIST_REPORT_PUBLISHER)) {
             return '';
         }
-        if (preg_match('~\Ahttps?://nvlpubs\.nist\.gov/[^?#]*/(NIST\.(?:SP|IR|TN|FIPS)\.[^/?#]+)\.pdf(?:[?#].*)?\z~i', $url, $parts) === 1 &&
-            !str_i_same('10.6028/' . rawurldecode($parts[1]), $doi)) {
-            return '';
+    }
+    foreach (['url', 'conference-url', 'conferenceurl', ...CHAPTER_URL_ALIASES] as $field) {
+        foreach ([$template->get_without_comments_and_placeholders($field), ...$template->cookie_absent_original_values($field)] as $url) {
+            if (preg_match('~\Ahttps?://(?:dx\.)?doi\.org\.?(?::[0-9]+)?/([^?#]+)~i', $url, $parts) === 1 &&
+                !str_i_same(rawurldecode($parts[1]), $doi)) {
+                return '';
+            }
+            if (preg_match('~\Ahttps?://nvlpubs\.nist\.gov/[^?#]*/(NIST\.(?:SP|IR|TN|FIPS)\.[^/?#]+)\.pdf(?:[?#].*)?\z~i', $url, $parts) === 1 &&
+                !str_i_same('10.6028/' . rawurldecode($parts[1]), $doi)) {
+                return '';
+            }
         }
     }
     // Render the DOI revision in NIST's citation convention when no deposited number is present.
@@ -73,8 +81,13 @@ function verified_nist_report_number(Template $template, string $doi, SimpleXMLE
     if ($existing === '' && !$template->blank('number')) {
         return '';
     }
-    if ($existing !== '') {
-        $normalized = safe_preg_replace('~(?:,\s*|\s+)Rev\.?\s+([1-9][0-9]*)\z~i', 'r$1', $existing);
+    $cited_numbers = [$existing, ...$template->cookie_absent_original_values('number'),
+        ...$template->cookie_absent_original_values('report-number'), ...$template->cookie_absent_original_values('publication-number')];
+    foreach ($cited_numbers as $number) {
+        if ($number === '') {
+            continue;
+        }
+        $normalized = safe_preg_replace('~(?:,\s*|\s+)Rev\.?\s+([1-9][0-9]*)\z~i', 'r$1', $number);
         if (!str_i_same($normalized, nist_report_designation($doi))) {
             return '';
         }
@@ -84,7 +97,15 @@ function verified_nist_report_number(Template $template, string $doi, SimpleXMLE
 
 function enrich_nist_report(Template $template, string $doi, SimpleXMLElement $openurl, object $record): bool {
     $number = verified_nist_report_number($template, $doi, $openurl, $record);
-    return $number !== '' && $template->wikiname() === 'cite report' && $template->blank('number') && $template->add_if_new('number', $number, 'crossref');
+    if ($number === '') {
+        return false;
+    }
+    // Supply publisher context for the rebuild after both records and the original publisher agree.
+    $added_publisher = $template->cookie_absent_rebuild_pending() && $template->blank('publisher') &&
+        $template->add('publisher', NIST_REPORT_PUBLISHER);
+    $added_number = $template->wikiname() === 'cite report' && $template->blank('number') &&
+        $template->add_if_new('number', $number, 'crossref');
+    return $added_publisher || $added_number;
 }
 
 /** Reject malformed numeric calendar dates without reinterpreting textual citation dates. */

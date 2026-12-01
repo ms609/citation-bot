@@ -956,28 +956,19 @@ function acm_proceedings_citation_agrees(Template $template, string $doi, array 
         return false;
     }
     $cited_isbn = $template->get_without_comments_and_placeholders('isbn');
+    $matching_isbn = false;
     if ($cited_isbn !== '') {
+        $matching_isbn = $isbn !== '' && crossref_proceedings_isbn_key($isbn) === crossref_proceedings_isbn_key($cited_isbn);
         if (!crossref_proceedings_isbn_allowed($cited_isbn) ||
-            ($isbn !== '' && crossref_proceedings_isbn_key($isbn) !== crossref_proceedings_isbn_key($cited_isbn)) ||
+            ($isbn !== '' && !$matching_isbn) ||
             ($isbn === '' && (!property_exists($rest, 'ISBN') || !crossref_proceedings_isbn_evidence_agrees($cited_isbn, $rest)))) {
             return false;
         }
     }
     foreach (['journal', 'CITATION_BOT_PLACEHOLDER_journal', 'book-title'] as $field) {
         $value = $template->get_without_comments_and_placeholders($field);
-        if ($value !== '' && !str_equivalent($value, $identity['volume'])) {
-            // Preserve the existing ACM spelling-correction path only with a matching OpenURL ISBN.
-            if (!in_array($field, ['journal', 'CITATION_BOT_PLACEHOLDER_journal'], true) ||
-                $cited_isbn === '' || $isbn === '' ||
-                crossref_proceedings_isbn_key($cited_isbn) !== crossref_proceedings_isbn_key($isbn) ||
-                !titles_are_similar($value, $identity['volume'])) {
-                return false;
-            }
-            preg_match_all('~(?<![0-9])[12][0-9]{3}(?![0-9])~', $value, $cited_years);
-            preg_match_all('~(?<![0-9])[12][0-9]{3}(?![0-9])~', $identity['volume'], $record_years);
-            if ($cited_years[0] !== $record_years[0]) {
-                return false;
-            }
+        if ($value !== '' && !acm_proceedings_venue_agrees($value, $identity['volume'], $matching_isbn && $field !== 'book-title')) {
+            return false;
         }
     }
     foreach (CHAPTER_ALIASES_AND_SCRIPT as $field) {
@@ -988,12 +979,22 @@ function acm_proceedings_citation_agrees(Template $template, string $doi, array 
     }
     foreach (['title', 'CITATION_BOT_PLACEHOLDER_title'] as $field) {
         $value = $template->get_without_comments_and_placeholders($field);
-        if ($value !== '' && !str_equivalent($value, $identity['paper']) &&
+        if ($value !== '' && !crossref_proceedings_titles_match($value, $identity['paper']) &&
             !($template->wikiname() === 'cite book' && crossref_proceedings_titles_match($value, $identity['volume']))) {
             return false;
         }
     }
     return true;
+}
+
+/** A matching ISBN can corroborate a missing final plural s in an ACM journal field. */
+function acm_proceedings_venue_agrees(string $cited, string $deposited, bool $matching_isbn): bool {
+    if (crossref_proceedings_titles_match($cited, $deposited)) {
+        return true;
+    }
+    $cited = mb_trim($cited);
+    return $matching_isbn && preg_match('~(?:\A|\s)\p{Lu}?\p{Ll}{3,}\z~u', $cited) === 1 &&
+        crossref_proceedings_titles_match($cited . 's', $deposited);
 }
 
 /** Compare explicit article numbers while allowing textual pin cites such as section names. */
@@ -1394,7 +1395,7 @@ function convert_acm_proceedings_journal(Template $template, string $paper_title
     $title = $template->get_without_comments_and_placeholders($prefix . 'title');
     $journal = $template->get_without_comments_and_placeholders($prefix . 'journal');
     if ($title === '' || $journal === '' || mb_trim($paper_title) === '' || mb_trim($volume_title) === '' ||
-        !str_equivalent($title, $paper_title) || str_equivalent($title, $journal) ||
+        !crossref_proceedings_titles_match($title, $paper_title) || str_equivalent($title, $journal) ||
         str_equivalent($paper_title, $volume_title) ||
         $template->is_book_series($prefix . 'journal') ||
         ($prefix !== '' && ($template->has_but_maybe_blank('title') || $template->has_but_maybe_blank('journal')))) {
@@ -1412,7 +1413,7 @@ function convert_acm_proceedings_journal(Template $template, string $paper_title
     $isbn_key = crossref_proceedings_isbn_key($isbn);
     $isbn_matches = $isbn_key !== '' && $isbn_key === crossref_proceedings_isbn_key($volume_isbn);
     if (($isbn !== '' && $volume_isbn !== '' && !$isbn_matches) ||
-        (!str_equivalent($journal, $volume_title) && !($isbn_matches && titles_are_similar($journal, $volume_title)))) {
+        !acm_proceedings_venue_agrees($journal, $volume_title, $isbn_matches)) {
         return false;
     }
 
@@ -1428,7 +1429,8 @@ function convert_acm_proceedings_journal(Template $template, string $paper_title
         }
         return false;
     }
-    if ($template->get3('title') === $journal && strpbrk($journal, "[<'&") === false) {
+    if (!crossref_proceedings_titles_match($journal, $volume_title) &&
+        $template->get3('title') === $journal && strpbrk($journal, "[<'&") === false) {
         $book_title = wikify_external_text($volume_title);
         if ($book_title !== '') {
             $template->set('title', $book_title);

@@ -508,6 +508,43 @@ final class DoiTest extends testBaseClass {
         });
     }
 
+    public function testAcmProceedingsPreserveMeaningfulTitleCase(): void {
+        $doi = '10.1145/3772318.3790723';
+        $paper = 'Reaction Kinetics in CO Oxidation';
+        $volume = 'Proceedings of the Example Conference on CO Oxidation';
+        $isbn = '9798400722783';
+        $xml = '<query><doi>' . $doi . '</doi><article_title>' . $paper . '</article_title>' .
+            '<volume_title>' . $volume . '</volume_title><isbn>' . $isbn . '</isbn>' .
+            '<year>2026</year><first_page>1</first_page><last_page>17</last_page></query>';
+        $rest = (object) ['DOI' => $doi, 'type' => 'proceedings-article', 'title' => [$paper],
+            'container-title' => [$volume], 'ISBN' => [$isbn], 'page' => '1-17'];
+        $this->with_function_stubs([
+            'doi_works' => true, 'doi_active' => true, 'bot_curl_exec' => '', 'curl_exec' => false, 'sleep' => 0,
+            'query_crossref' => static fn (): SimpleXMLElement => new SimpleXMLElement($xml), 'query_crossref_newapi' => $rest,
+        ], function () use ($doi, $paper, $volume, $isbn): void {
+            $other_paper = str_replace('CO Oxidation', 'Co Oxidation', $paper);
+            $other_volume = str_replace('CO Oxidation', 'Co Oxidation', $volume);
+            $ending = '|doi=' . $doi . '|isbn=' . $isbn . '}}';
+            foreach ([
+                '{{cite journal|title=' . $other_paper . '|journal=' . $volume . $ending,
+                '{{cite journal|title=' . $paper . '|journal=' . $other_volume . $ending,
+                '{{cite conference|book-title=' . $other_volume . $ending,
+            ] as $input) {
+                $before = $this->make_citation($input);
+                $after = $this->process_citation($input);
+                $this->assertSame($before->wikiname(), $after->wikiname());
+                foreach (['title', 'journal', 'book-title'] as $field) {
+                    $this->assertSame($before->get($field), $after->get($field));
+                }
+                $this->assertTrue($after->blank(['chapter', 'date', 'year', 'pages']));
+            }
+            $matching = $this->process_citation('{{cite journal|title=' . $paper . '|journal=' . $volume . $ending);
+            $this->assertSame('cite book', $matching->wikiname());
+            $this->assertSame($paper, $matching->get('chapter'));
+            $this->assertSame($volume, $matching->get('title'));
+        });
+    }
+
     /**
      * @param string $name
      * @param string $extra
