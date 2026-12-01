@@ -24,7 +24,7 @@ function verified_nist_report_number(Template $template, string $doi, SimpleXMLE
         !str_i_same($template->get_without_comments_and_placeholders('doi'), $doi) ||
         ($record->type ?? null) !== 'report' || !is_string($record_doi) || !str_i_same($record_doi, $doi) ||
         count($openurl->doi) !== 1 || !str_i_same((string) $openurl->doi, $doi) ||
-        count($openurl->article_title) !== 1 || count($openurl->journal_title) > 0 || count($openurl->issue) > 0 ||
+        count($openurl->journal_title) > 0 || count($openurl->issue) > 0 ||
         count($openurl->issn) > 0 || count($openurl->eissn) > 0 ||
         property_exists($record, 'article-number') || property_exists($record, 'issue') ||
         (property_exists($record, 'ISSN') && $record->ISSN !== []) ||
@@ -33,7 +33,7 @@ function verified_nist_report_number(Template $template, string $doi, SimpleXMLE
         !$template->blank_other_than_comments(WORK_ALIASES) || !crossref_proceedings_years_agree($template, $openurl, $record) ||
         !is_array($titles) || count($titles) !== 1 || !is_string($titles[0] ?? null) ||
         !crossref_proceedings_title_valid($titles[0]) ||
-        !crossref_proceedings_titles_match($titles[0], (string) $openurl->article_title) ||
+        !crossref_proceedings_titles_match($titles[0], crossref_openurl_report_title($openurl)) ||
         (!$template->blank_other_than_comments('title') &&
             !crossref_proceedings_titles_match($titles[0], $template->get_without_comments_and_placeholders('title'))) ||
         !is_string($publisher) ||

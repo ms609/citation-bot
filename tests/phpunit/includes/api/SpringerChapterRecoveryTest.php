@@ -284,10 +284,12 @@ final class SpringerChapterRecoveryTest extends testBaseClass {
     }
 
     #[DataProvider('springerRestResponseCases')]
-    public function testS2cidRecoveryThroughCrossrefParsers(string $response, int $httpCode, bool $expected, bool $ok = true): void {
+    public function testS2cidRecoveryThroughCrossrefParsers(
+        string $response, int $httpCode, bool $expected, bool $ok = true, bool $openurl_series = true
+    ): void {
         $xml = '<crossref_result xmlns="http://www.crossref.org/qrschema/2.0"><query_result><body><query status="resolved">' .
             '<doi>' . self::DOI . '</doi><article_title>' . self::PAPER . '</article_title><volume_title>' . self::BOOK .
-            '</volume_title><series_title>' . self::SERIES . '</series_title>' .
+            '</volume_title>' . ($openurl_series ? '<series_title>' . self::SERIES . '</series_title>' : '') .
             '<isbn type="print">978-3-540-78645-0</isbn><isbn type="electronic">978-3-540-78646-7</isbn>' .
             '<year media_type="print">2008</year><volume>4956</volume>' .
             '<first_page>663</first_page><last_page>668</last_page></query></body></query_result></crossref_result>';
@@ -317,7 +319,7 @@ final class SpringerChapterRecoveryTest extends testBaseClass {
         });
     }
 
-    /** @return array<string, array{string, int, bool, 3?: bool}> */
+    /** @return array<string, array{string, int, bool, 3?: bool, 4?: bool}> */
     public static function springerRestResponseCases(): array {
         // Crossref's REST record for this DOI reports an issued date with a null year.
         $identity = [
@@ -335,6 +337,13 @@ final class SpringerChapterRecoveryTest extends testBaseClass {
             'REST rate limited' => ['Too many requests', 429, true],
             'matching record with the reported missing year' => [
                 json_encode(['status' => 'ok', 'message' => $identity], JSON_THROW_ON_ERROR), 200, true,
+            ],
+            'REST series with missing OpenURL series' => [
+                json_encode(['status' => 'ok', 'message' => $identity], JSON_THROW_ON_ERROR), 200, false, true, false,
+            ],
+            'REST series and conflicting paper with missing OpenURL series' => [
+                json_encode(['status' => 'ok', 'message' => array_replace($identity, ['title' => ['An Unrelated Paper']])], JSON_THROW_ON_ERROR),
+                200, false, true, false,
             ],
             'conflicting typed print ISBN' => [
                 json_encode(['status' => 'ok', 'message' => array_replace($identity, ['isbn-type' => [
@@ -476,6 +485,8 @@ final class SpringerChapterRecoveryTest extends testBaseClass {
             'conflicting encoded PDF' => ['https://link.springer.com/content/pdf/10.1007%2F978-3-540-78646-7_74.pdf#page=2', false],
             'conflicting protocol-relative chapter' => ['//link.springer.com/chapter/10.1007/978-3-540-78646-7_74', false],
             'different encoded Springer chapter' => ['https://link.springer.com/chapter/10.1007%2F978-3-540-78646-7_74#chapter', false],
+            'matching legacy Springer chapter' => ['https://rd.springer.com/chapter/' . self::DOI, true],
+            'different legacy Springer chapter' => ['https://rd.springer.com/chapter/10.1007%2F978-3-540-78646-7_74#chapter', false],
         ];
     }
 

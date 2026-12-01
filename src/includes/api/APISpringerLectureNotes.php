@@ -16,13 +16,21 @@ function springer_lecture_notes_series(string $value): string {
 }
 
 /** Recognized Springer candidates must never fall back to unchecked series import. */
-function springer_lecture_notes_candidate(string $doi, SimpleXMLElement $openurl): bool {
+function springer_lecture_notes_candidate(string $doi, SimpleXMLElement $openurl, ?object $rest = null): bool {
     if (preg_match('~\A10\.1007/978-[0-9-]+_[0-9]+\z~i', $doi) !== 1) {
         return false;
     }
     foreach ($openurl->series_title as $title) {
         if (springer_lecture_notes_series((string) $title) !== '') {
             return true;
+        }
+    }
+    $containers = $rest->{'container-title'} ?? null;
+    if (is_array($containers)) {
+        foreach ($containers as $title) {
+            if (is_string($title) && springer_lecture_notes_series($title) !== '') {
+                return true;
+            }
         }
     }
     return false;

@@ -169,8 +169,9 @@ final class RfcIdentifiersTest extends testBaseClass {
     public function testVerifiedIdentifierOnlyRfcDuringPageProcessing(): void {
         $doi = '10.17487/RFC9110';
         $title = 'HTTP Semantics';
-        $xml = '<query><doi>' . $doi . '</doi><article_title>' . $title . '</article_title><year>2022</year></query>';
-        $rest = (object) ['DOI' => $doi, 'type' => 'standard', 'title' => [$title],
+        $xml = '<query><doi type="report-paper_title">' . $doi . '</doi><volume_title>' . $title .
+            '</volume_title><year media_type="online">2022</year></query>';
+        $rest = (object) ['DOI' => $doi, 'type' => 'report', 'title' => [$title],
             'issued' => (object) ['date-parts' => [[2022, 6]]]];
         $this->with_function_stubs([
             'doi_works' => true, 'doi_active' => true, 'bot_curl_exec' => '', 'curl_exec' => false, 'sleep' => 0,
@@ -182,6 +183,7 @@ final class RfcIdentifiersTest extends testBaseClass {
             $this->assertSame($title, $template->get('title'));
             $this->assertSame('9110', $template->get('rfc'));
             $this->assertSame('2022', $template->get('date'));
+            $this->assertTrue($template->blank('chapter'));
         });
     }
 

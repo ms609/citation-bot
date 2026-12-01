@@ -296,14 +296,18 @@ final class DoiTest extends testBaseClass {
 
     #[DataProvider('acmProceedingsCitationCases')]
     public function testAcmProceedingsClassificationDuringPageProcessing(
-        string $journal, string $isbn, string $extra, string $rest_doi, bool $convert, string $crossref_isbn = '9798400722783'
+        string $journal, string $isbn, string $extra, string $rest_doi, bool $convert,
+        string $crossref_isbn = '9798400722783',
+        string $years = '<year media_type="print">2026</year><year media_type="online">2026</year>'
     ): void {
         $doi = '10.1145/3772318.3790723';
         $paper_title = 'Y-zipper: 3D Printing Flexible–Rigid Transition Mechanism for Rapid and Reversible Assembly';
         $volume_title = 'Proceedings of the 2026 CHI Conference on Human Factors in Computing Systems';
-        $record = new SimpleXMLElement('<query><doi>' . $doi . '</doi><isbn>' . $crossref_isbn . '</isbn><volume_title>' .
-            $volume_title . '</volume_title><article_title>' . $paper_title . '</article_title>' .
-            '<year>2026</year><first_page>1</first_page><last_page>17</last_page></query>');
+        // Keep the print/online year elements returned by OpenURL for the reported paper.
+        $record = '<crossref_result xmlns="http://www.crossref.org/qrschema/2.0"><query_result><body><query status="resolved">' .
+            '<doi type="conference_paper">' . $doi . '</doi><isbn>' . $crossref_isbn . '</isbn><volume_title>' .
+            $volume_title . '</volume_title><article_title>' . $paper_title . '</article_title>' . $years .
+            '<first_page>1</first_page><last_page>17</last_page></query></body></query_result></crossref_result>';
         $citation = '{{Cite journal |last1=Li |first1=Jiaji |last2=Chang |first2=Xiang |last3=Li |first3=Mingming ' .
             '|last4=Cao |first4=Dingning |last5=Perroni-Scharf |first5=Maxine |last6=Mrzyglocki |first6=Jeremy ' .
             '|last7=Yamamoto |first7=Takumi |last8=Freeman |first8=William |last9=Mueller |first9=Stefanie ' .
@@ -312,15 +316,17 @@ final class DoiTest extends testBaseClass {
         $this->with_function_stubs([
             'doi_works' => true,
             'doi_active' => true,
-            'bot_curl_exec' => '',
+            'bot_curl_exec' => static fn (CurlHandle $ch): string =>
+                str_starts_with((string) curl_getinfo($ch, CURLINFO_EFFECTIVE_URL), 'https://www.crossref.org/openurl/') ? $record : '',
             'curl_exec' => false,
             'sleep' => 0,
-            'query_crossref' => $record,
             'query_crossref_newapi' => (object) [
                 'DOI' => $rest_doi,
                 'type' => 'proceedings-article',
                 'title' => [$paper_title],
                 'container-title' => [$volume_title],
+                'issued' => (object) ['date-parts' => [[2026, 4, 13]]],
+                'page' => '1-17',
             ],
         ], function () use ($citation, $convert, $paper_title, $volume_title, $journal, $doi): void {
             $template = $this->process_citation($citation);
@@ -342,7 +348,7 @@ final class DoiTest extends testBaseClass {
         });
     }
 
-    /** @return array<string, array{string, string, string, string, bool, 5?: string}> */
+    /** @return array<string, array{string, string, string, string, bool, 5?: string, 6?: string}> */
     public static function acmProceedingsCitationCases(): array {
         $doi = '10.1145/3772318.3790723';
         $journal = 'Proceedings of the 2026 CHI Conference on Human Factors in Computing System';
@@ -355,6 +361,12 @@ final class DoiTest extends testBaseClass {
             'conflicting ISBN' => [$journal . 's', ' |isbn=978-0-262-03384-8', '', $doi, false],
             'periodical issue' => [$journal . 's', $isbn, '|issue=2', $doi, false],
             'different DOI returned by Crossref' => [$journal . 's', $isbn, '', '10.1145/3772318.3790724', false],
+            'online year before print year' => [$journal, $isbn, '', $doi, true, '9798400722783',
+                '<year media_type="online">2026</year><year media_type="print">2026</year>'],
+            'online and print years disagree' => [$journal, $isbn, '', $doi, false, '9798400722783',
+                '<year media_type="online">2025</year><year media_type="print">2026</year>'],
+            'duplicate print years' => [$journal, $isbn, '', $doi, false, '9798400722783',
+                '<year media_type="print">2026</year><year media_type="print">2026</year>'],
         ];
     }
 
@@ -413,7 +425,9 @@ final class DoiTest extends testBaseClass {
     }
 
     #[DataProvider('acmFirstPassCases')]
-    public function testVerifiedAcmFirstPassPreservesLocators(string $fields, ?string $locator, string $value = '1–17'): void {
+    public function testVerifiedAcmFirstPassPreservesLocators(
+        string $fields, ?string $locator, string $value = '1–17', bool $convert = true, ?string $article_number = '7'
+    ): void {
         $doi = '10.1145/3772318.3790723';
         $paper = 'An Example Conference Paper';
         $book = 'Proceedings of the Example Conference';
@@ -421,25 +435,34 @@ final class DoiTest extends testBaseClass {
             '<volume_title>' . $book . '</volume_title><year>2026</year><first_page>1</first_page><last_page>17</last_page></query>';
         $rest = (object) ['DOI' => $doi, 'type' => 'proceedings-article', 'title' => [$paper],
             'container-title' => [$book], 'page' => '1-17'];
-        if ($locator !== null) {
-            $rest->{'article-number'} = '7';
+        if ($locator !== null && $article_number !== null) {
+            $rest->{'article-number'} = $article_number;
         }
         $this->with_function_stubs([
             'doi_works' => true, 'doi_active' => true, 'bot_curl_exec' => '', 'curl_exec' => false, 'sleep' => 0,
             'query_crossref' => static fn (): SimpleXMLElement => new SimpleXMLElement($xml), 'query_crossref_newapi' => $rest,
-        ], function () use ($doi, $paper, $book, $fields, $locator, $value): void {
+        ], function () use ($doi, $paper, $book, $fields, $locator, $value, $convert): void {
             $citation = '{{cite journal|doi=' . $doi . strtr($fields, ['@paper@' => $paper, '@book@' => $book]) . '}}';
             $template = $this->process_citation($citation);
-            $this->assertSame('cite book', $template->wikiname());
+            $this->assertSame($convert ? 'cite book' : 'cite journal', $template->wikiname());
+            $this->assertSame($value, $template->get($locator ?? 'pages'));
+            if (!$convert) {
+                $this->assertTrue($template->blank(['chapter', 'isbn', 'date', 'year']));
+                return;
+            }
             $this->assertSame($paper, $template->get('chapter'));
             $this->assertSame($book, $template->get('title'));
-            $this->assertTrue($template->blank(['isbn', 'article-number']));
-            $this->assertSame($value, $template->get($locator ?? 'pages'));
+            $this->assertTrue($template->blank('isbn'));
+            if ($locator === 'article-number') {
+                $this->assertTrue($template->blank(['page', 'pages', 'at']));
+            } else {
+                $this->assertTrue($template->blank('article-number'));
+            }
             $this->assertSame($template->parsed_text(), $this->process_citation($template->parsed_text())->parsed_text());
         });
     }
 
-    /** @return array<string, array{string, ?string, 2?: string}> */
+    /** @return array<string, array{string, ?string, 2?: string, 3?: bool, 4?: string|null}> */
     public static function acmFirstPassCases(): array {
         return [
             'DOI only' => ['', null],
@@ -448,6 +471,12 @@ final class DoiTest extends testBaseClass {
             'supplied numeric pin cite' => ['|title=@paper@|journal=@book@|page=7', 'page', '7'],
             'supplied textual pin cite' => ['|title=@paper@|journal=@book@|at=Article 7', 'at', 'Article 7'],
             'supplied range' => ['|title=@paper@|journal=@book@|pages=7–8', 'pages', '7–8'],
+            'supplied first page as pages' => ['|title=@paper@|journal=@book@|pages=1', 'pages', '1'],
+            'supplied article number matches' => ['|title=@paper@|journal=@book@|article-number=7', 'article-number', '7'],
+            'supplied article number disagrees' => ['|title=@paper@|journal=@book@|article-number=42', 'article-number', '42', false],
+            'supplied textual article number disagrees' => ['|title=@paper@|journal=@book@|at=Article 42', 'at', 'Article 42', false],
+            'supplied textual article number without evidence' => ['|title=@paper@|journal=@book@|at=Article 7', 'at', 'Article 7', false, null],
+            'unrelated textual pin cite without evidence' => ['|title=@paper@|journal=@book@|at=Section 3', 'at', 'Section 3', true, null],
         ];
     }
 
@@ -585,9 +614,20 @@ final class DoiTest extends testBaseClass {
                 'cite journal', '|url=https://dl.acm.org./doi/full/10.1145/3772318.3790724', '', [],
             ],
             'other ACM full text' => ['cite journal', '|url=https://dl.acm.org/doi/full/10.1145/3772318.3790724', '', []],
+            'other ACM legacy DOI' => ['cite journal', '|url=https://dl.acm.org/citation.cfm?doi=10.1145/3772318.3790724', '', []],
+            'conflicting duplicate ACM legacy DOI' => [
+                'cite journal', '|url=https://dl.acm.org/citation.cfm?doi=10.1145%2F3772318.3790723&amp;doi=10.1145%2F3772318.3790724', '', [],
+            ],
             'archived paper link' => ['cite journal', '|url=https://example.org/paper' .
                 '|archive-url=https://web.archive.org/web/20260101000000/https://example.org/paper|archive-date=2026-01-01', '', [], true],
         ];
+    }
+
+    public function testAcmLegacyCitationAllowsMatchingDoi(): void {
+        $doi = '10.1145/3772318.3790723';
+        $url = 'https://dl.acm.org/citation.cfm?preflayout=flat&amp;doi=10.1145%2F3772318.3790723';
+        $template = $this->make_citation('{{cite journal|doi=' . $doi . '|url=' . $url . '}}');
+        $this->assertTrue(crossref_citation_urls_agree($template, $doi));
     }
 
     public function testCrossRefNewApiParserRejectsNonStringProceedingsTitles(): void {

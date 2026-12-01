@@ -71,8 +71,8 @@ function rfc_crossref_identity_agrees(Template $template, string $doi, SimpleXML
         property_exists($rest, 'issue') || (property_exists($rest, 'ISSN') && $rest->ISSN !== []) ||
         !is_string($record_doi) || !str_i_same($record_doi, $doi) ||
         count($xml->doi) !== 1 || !str_i_same((string) $xml->doi, $doi) ||
-        count($xml->article_title) !== 1 || !is_array($titles) || count($titles) !== 1 ||
-        !is_string($titles[0] ?? null) || !crossref_proceedings_titles_match($titles[0], (string) $xml->article_title)) {
+        !is_array($titles) || count($titles) !== 1 || !is_string($titles[0] ?? null) ||
+        !crossref_proceedings_titles_match($titles[0], crossref_openurl_report_title($xml))) {
         return false;
     }
     return rfc_citation_identity_agrees($template, $number) &&
@@ -84,7 +84,7 @@ function enrich_rfc_from_crossref(Template $template, string $doi, SimpleXMLElem
     if (!rfc_crossref_identity_agrees($template, $doi, $xml, $rest)) {
         return false;
     }
-    return add_verified_rfc_identifier($template, rfc_number_from_doi($doi), (string) $xml->article_title);
+    return add_verified_rfc_identifier($template, rfc_number_from_doi($doi), crossref_openurl_report_title($xml));
 }
 
 /** The response can contain both a top-level and a nested DOI. Validate before promotion. */
