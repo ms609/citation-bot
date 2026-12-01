@@ -11,7 +11,7 @@ function acl_anthology_paper_doi(string $doi): bool {
 function verified_acl_isbnless_proceedings(Template $template, string $doi, SimpleXMLElement $openurl, object $rest): ?array {
     $publisher = $rest->publisher ?? null;
     if (!acl_citation_dates_valid($template) || !acl_citation_urls_agree($template, $doi) ||
-        !acl_citation_page_aliases_agree($template) || count($openurl->publisher) > 1 ||
+        !crossref_proceedings_citation_page_aliases_agree($template, false) || count($openurl->publisher) > 1 ||
         (isset($openurl->publisher) && !str_i_same(mb_trim((string) $openurl->publisher), 'Association for Computational Linguistics')) ||
         string_is_book_series((string) $openurl->volume_title)) {
         return null;
@@ -75,23 +75,6 @@ function acl_citation_urls_agree(Template $template, string $doi): bool {
             !str_i_same(safe_preg_replace('~\A10\.18653/(?:v1/)?~i', '', rawurldecode($parts[1])), $id)) {
             return false;
         }
-    }
-    return true;
-}
-
-/** A citation may have a pin cite, but contradictory aliases are not a pin cite. */
-function acl_citation_page_aliases_agree(Template $template): bool {
-    $previous = null;
-    foreach (['page', 'pages', 'p', 'pp', 'at'] as $field) {
-        $value = $template->get_without_comments_and_placeholders($field);
-        if ($value === '') {
-            continue;
-        }
-        $range = crossref_proceedings_numeric_pages($value);
-        if (!is_array($range) || ($previous !== null && $previous !== $range)) {
-            return false;
-        }
-        $previous = $range;
     }
     return true;
 }

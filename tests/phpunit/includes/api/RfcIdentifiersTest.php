@@ -166,6 +166,25 @@ final class RfcIdentifiersTest extends testBaseClass {
         $this->assertFalse(rfc_citation_identity_agrees($template, '9110', true));
     }
 
+    public function testVerifiedIdentifierOnlyRfcDuringPageProcessing(): void {
+        $doi = '10.17487/RFC9110';
+        $title = 'HTTP Semantics';
+        $xml = '<query><doi>' . $doi . '</doi><article_title>' . $title . '</article_title><year>2022</year></query>';
+        $rest = (object) ['DOI' => $doi, 'type' => 'standard', 'title' => [$title],
+            'issued' => (object) ['date-parts' => [[2022, 6]]]];
+        $this->with_function_stubs([
+            'doi_works' => true, 'doi_active' => true, 'bot_curl_exec' => '', 'curl_exec' => false, 'sleep' => 0,
+            'query_crossref' => static fn (): SimpleXMLElement => new SimpleXMLElement($xml), 'query_crossref_newapi' => $rest,
+        ], function () use ($doi, $title): void {
+            $template = $this->process_citation('{{cite report|doi=' . $doi . '}}');
+            $this->assertSame('cite report', $template->wikiname());
+            $this->assertSame($doi, $template->get('doi'));
+            $this->assertSame($title, $template->get('title'));
+            $this->assertSame('9110', $template->get('rfc'));
+            $this->assertSame('2022', $template->get('date'));
+        });
+    }
+
     public function testCrossrefRejectsWrongTypeAndYear(): void {
         $doi = '10.17487/RFC9110';
         $template = $this->make_citation('{{cite web|title=HTTP Semantics|doi=' . $doi . '|year=2022}}');

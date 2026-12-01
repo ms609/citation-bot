@@ -60,7 +60,11 @@ Bugs and requested changes are listed here: <https://en.wikipedia.org/wiki/User_
 For IEEE standards with a `10.1109/IEEESTD.*` DOI, Citation Bot uses Crossref's
 full XML record to format compatible citations as `{{cite book}}`. It puts the
 standard designation in `|title=` and the descriptive title in `|chapter=`.
-Existing publication dates and page ranges are preserved.
+Existing publication dates and page ranges are preserved. IEEE and ASTM
+conversion declines citations with a DOI or recognized publisher URL for a different edition.
+IEEE Xplore PDF stamp links are checked without removing the supplied URL;
+missing, invalid, or conflicting article numbers prevent standards enrichment.
+Recognized standards do not use generic DOI expansion on unsupported templates.
 
 For other publishers, DOI expansion can convert an existing journal citation
 with book-like proceedings metadata to `{{cite book}}` when the Crossref REST
@@ -71,8 +75,19 @@ are staged on a deep copy and committed only when the original populated
 parameters survive. If conversion is declined, that book-like Crossref record
 can fill only missing year and numeric page locators when both records and the
 existing citation agree on publication identity. Title matching is case-sensitive;
-only adjacent documented publication years and verified numeric page ranges are accepted. Existing ACM,
-SPIE and IEEE standards paths are unchanged. No new network requests are made.
+only adjacent documented publication years and verified numeric page ranges are accepted.
+ACM proceedings use the same Crossref identity, ISBN, and locator checks. An
+exact proceedings title can support conversion when the ISBN is absent.
+Conversion and ISBN addition are staged together so an existing identifier or
+link survives. DOI content negotiation rejects a supplied DOI for another work
+and does not substitute a single record for targeted publisher verification.
+
+Identifier-only Springer Lecture Notes web citations can recover the chapter
+and book titles when Crossref OpenURL verifies the chapter and REST is unavailable
+or confirms the identity with unusable optional metadata. A valid conflicting
+ISBN list prevents recovery. An empty successful
+REST response cannot establish identity. Recognized NIST report and RFC DOIs
+require the targeted Crossref checks regardless of citation template.
 
 ## Web Interface vs. Gadget: Slow Mode Differences
 

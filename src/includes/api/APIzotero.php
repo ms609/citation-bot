@@ -298,7 +298,7 @@ final class Zotero {
                     $template->add_if_new('doi', $preprint_doi);
                     expand_by_doi($template, true); // this data is better than zotero
                 } elseif (mb_strstr($template->get('doi'), '10.1101') === false && mb_strstr($template->get('doi'), '10.64898') === false) {
-                    expand_doi_with_dx($template, $preprint_doi);  // dx data is better than zotero
+                    expand_doi_with_dx($template, $preprint_doi, $doi);  // dx data is better than zotero
                     self::expand_by_zotero($template, 'https://dx.doi.org/' . $preprint_doi); // Rare case there is a different DOI
                 }
             }

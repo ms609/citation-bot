@@ -119,6 +119,181 @@ final class DoiTest extends testBaseClass {
         });
     }
 
+    #[DataProvider('ieeeDoiUrlCases')]
+    public function testIeeeStandardChecksDoiUrls(string $field, string $url, bool $convert): void {
+        $this->with_function_stubs([
+            'doi_works' => true, 'doi_active' => true, 'curl_exec' => false, 'sleep' => 0,
+            'bot_curl_exec' => self::ieeeStandardXml(self::IEEE_STANDARD_DOI, self::IEEE_STANDARD_TITLE),
+        ], function () use ($field, $url, $convert): void {
+            $template = $this->make_citation('{{cite web|doi=' . self::IEEE_STANDARD_DOI . '|' . $field . '=' . $url . '}}');
+            $before = $template->parsed_text();
+            expand_by_doi($template, true);
+            if (!$convert) {
+                $this->assertSame($before, $template->parsed_text());
+                return;
+            }
+            $this->assertSame('cite book', $template->wikiname());
+            $this->assertSame(self::IEEE_STANDARD_TITLE, $template->get('title'));
+            $this->assertSame($url, $template->get($field));
+        });
+    }
+
+    /** @return array<string, array{string, string, bool}> */
+    public static function ieeeDoiUrlCases(): array {
+        return [
+            'older DOI URL' => ['url', 'https://doi.org/10.1109/IEEESTD.2018.8457469', false],
+            'older encoded DOI URL' => ['url', 'https://dx.doi.org/10.1109%2FIEEESTD.2018.8457469#section', false],
+            'older DOI in chapter URL' => ['chapter-url', 'https://doi.org/10.1109/IEEESTD.2018.8457469', false],
+            'older DOI in conference URL' => ['conferenceurl', 'https://doi.org/10.1109/IEEESTD.2018.8457469', false],
+            'same DOI URL' => ['url', 'https://doi.org/10.1109%2Fieeestd.2022.9844436', true],
+            'publisher URL' => ['url', 'https://ieeexplore.ieee.org/document/9844436', true],
+            'matching protocol-relative Xplore document' => ['url', '//ieeexplore.ieee.org/document/9844436', true],
+            'conflicting protocol-relative Xplore document' => ['url', '//ieeexplore.ieee.org/document/8457469', false],
+            'conflicting protocol-relative DOI' => ['url', '//doi.org/10.1109/IEEESTD.2018.8457469', false],
+            'different IEEE Xplore document' => ['url', 'https://ieeexplore.ieee.org/document/8457469', false],
+            'different IEEE Xplore abstract link' => ['chapter-url', 'https://ieeexplore.ieee.org/abstract/document/8457469#abstract', false],
+            'matching stamp' => ['url', 'https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=9844436', true],
+            'different stamp' => ['url', 'https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=8457469', false],
+            'matching stamp chapter' => ['chapter-url', 'https://ieeexplore.ieee.org/stamp/stamp.jsp?arnumber=9844436', true],
+            'different stamp conference' => ['conferenceurl', 'https://ieeexplore.ieee.org/stamp/stamp.jsp?arnumber=8457469', false],
+            'matching stamp conference' => ['conference-url', 'https://ieeexplore.ieee.org/stamp/stamp.jsp?arnumber=9844436', true],
+            'reordered parameters' => ['url', 'https://ieeexplore.ieee.org/stamp/stamp.jsp?arnumber=9844436&tp=', true],
+            'additional parameters' => ['url', 'https://ieeexplore.ieee.org/stamp/stamp.jsp?foo=bar&arnumber=9844436&tp=', true],
+            'encoded identifier' => ['url', 'https://ieeexplore.ieee.org/stamp/stamp.jsp?arnumber=%39%38%34%34%34%33%36', true],
+            'encoded key' => ['url', 'https://ieeexplore.ieee.org/stamp/stamp.jsp?%61rnumber=9844436', true],
+            'leading zeroes' => ['url', 'https://ieeexplore.ieee.org/stamp/stamp.jsp?arnumber=0009844436', true],
+            'duplicate identical' => ['url', 'https://ieeexplore.ieee.org/stamp/stamp.jsp?arnumber=9844436&arnumber=9844436', true],
+            'duplicate normalized' => ['url', 'https://ieeexplore.ieee.org/stamp/stamp.jsp?arnumber=09844436&arnumber=9844436', true],
+            'duplicate conflicting first' => ['url', 'https://ieeexplore.ieee.org/stamp/stamp.jsp?arnumber=8457469&arnumber=9844436', false],
+            'duplicate conflicting last' => ['url', 'https://ieeexplore.ieee.org/stamp/stamp.jsp?arnumber=9844436&arnumber=8457469', false],
+            'empty identifier' => ['url', 'https://ieeexplore.ieee.org/stamp/stamp.jsp?arnumber=', false],
+            'missing identifier' => ['url', 'https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=', false],
+            'non-numeric identifier' => ['url', 'https://ieeexplore.ieee.org/stamp/stamp.jsp?arnumber=9844436x', false],
+            'zero identifier' => ['url', 'https://ieeexplore.ieee.org/stamp/stamp.jsp?arnumber=0', false],
+            'fragment only' => ['url', 'https://ieeexplore.ieee.org/stamp/stamp.jsp#arnumber=9844436', false],
+            'fragment ignored' => ['url', 'https://ieeexplore.ieee.org/stamp/stamp.jsp?arnumber=9844436#arnumber=8457469', true],
+            'array key' => ['url', 'https://ieeexplore.ieee.org/stamp/stamp.jsp?arnumber%5B%5D=9844436', false],
+            'encoded duplicate key' => ['url', 'https://ieeexplore.ieee.org/stamp/stamp.jsp?arnumber=9844436&%61rnumber=8457469', false],
+            'ambiguous separator' => ['url', 'https://ieeexplore.ieee.org/stamp/stamp.jsp?arnumber=9844436;arnumber=8457469', false],
+        ];
+    }
+
+    #[DataProvider('ieeeStampEditionCases')]
+    public function testIeeeStampEditionDuringPageProcessing(
+        string $year, string $article, string $extra, bool $convert, string $stampPath = 'stamp/stamp.jsp'
+    ): void {
+        $doi = '10.1109/IEEESTD.' . $year . '.' . $article;
+        $title = 'IEEE Std 15288-' . $year;
+        $chapter = 'Systems and software engineering — System life cycle processes';
+        // Synthetic Unixref record with the real edition DOI; no optional ISBN is invented.
+        $xml = '<doi_records><doi_record><crossref><standard><standard_metadata>' .
+            '<titles><title>' . $chapter . '</title></titles>' .
+            '<designators><std_as_published><std_designator>15288-' . $year . '</std_designator>' .
+            '<std_variant_form>' . $title . '</std_variant_form></std_as_published></designators>' .
+            '<approval_date><year>' . $year . '</year></approval_date>' .
+            '<publisher><publisher_name>IEEE</publisher_name></publisher>' .
+            '<doi_data><doi>' . $doi . '</doi></doi_data></standard_metadata></standard></crossref></doi_record></doi_records>';
+        $url = 'https://ieeexplore.ieee.org/' . $stampPath . '?tp=&arnumber=7106435';
+        $requests = 0;
+        $this->with_function_stubs([
+            'doi_works' => true, 'doi_active' => true, 'curl_exec' => false, 'sleep' => 0,
+            'bot_curl_exec' => static function (CurlHandle $handle) use ($xml, &$requests): string {
+                if (!str_contains((string) curl_getinfo($handle, CURLINFO_EFFECTIVE_URL), '/transform/application/vnd.crossref.unixref+xml?')) {
+                    return '';
+                }
+                ++$requests;
+                return $xml;
+            },
+        ], function () use ($doi, $title, $chapter, $url, $extra, $convert, &$requests): void {
+            $template = $this->process_citation('{{cite web|doi=' . $doi . '|url=' . $url . $extra . '}}');
+            $this->assertGreaterThan(0, $requests);
+            $this->assertSame($doi, $template->get('doi'));
+            $this->assertSame($url, $template->get('url'));
+            if ($convert) {
+                $this->assertSame('cite book', $template->wikiname());
+                $this->assertSame($title, $template->get('title'));
+                $this->assertSame($chapter, $template->get('chapter'));
+                $this->assertSame('IEEE', $template->get('publisher'));
+            } else {
+                $this->assertSame('cite web', $template->wikiname());
+                $this->assertTrue($template->blank(['chapter', 'publisher', 'isbn']));
+                $this->assertSame($extra === '' ? '' : 'ISO/IEC/IEEE 15288:2015', $template->get('title'));
+                $this->assertSame($extra === '' ? '' : '2015', $template->get('year'));
+            }
+            $output = $template->parsed_text();
+            $this->assertSame($output, $this->process_citation($output)->parsed_text());
+        });
+    }
+
+    /** @return array<string, array{string, string, string, bool, 4?: string}> */
+    public static function ieeeStampEditionCases(): array {
+        return [
+            'matching 2015 edition' => ['2015', '7106435', '', true],
+            'conflicting 2023 edition without other evidence' => ['2023', '10123367', '', false],
+            'conflicting edition with existing metadata' => ['2023', '10123367', '|title=ISO/IEC/IEEE 15288:2015|year=2015', false],
+            'matching PDF download' => ['2015', '7106435', '', true, 'stampPDF/getPDF.jsp'],
+            'conflicting PDF download' => ['2023', '10123367', '', false, 'stampPDF/getPDF.jsp'],
+            'matching short stamp URL' => ['2015', '7106435', '', true, 'stamp.jsp'],
+            'conflicting short stamp URL' => ['2023', '10123367', '', false, 'stamp.jsp'],
+        ];
+    }
+
+    public function testIeeeStampConflictingCitationUrls(): void {
+        $this->with_function_stubs([
+            'doi_works' => true, 'doi_active' => true, 'curl_exec' => false, 'sleep' => 0,
+            'bot_curl_exec' => self::ieeeStandardXml(self::IEEE_STANDARD_DOI, self::IEEE_STANDARD_TITLE),
+        ], function (): void {
+            $template = $this->make_citation('{{cite web|doi=' . self::IEEE_STANDARD_DOI .
+                '|url=https://ieeexplore.ieee.org/stamp/stamp.jsp?arnumber=9844436' .
+                '|chapter-url=https://ieeexplore.ieee.org/document/8457469}}');
+            $before = $template->parsed_text();
+            expand_by_doi($template, true);
+            $this->assertSame($before, $template->parsed_text());
+        });
+    }
+
+    #[DataProvider('ieeeXploreIdentifierCases')]
+    public function testIeeeXploreDocumentIdentifier(string $url, string|false|null $expected): void {
+        $this->assertSame($expected, ieee_xplore_document_identifier($url));
+    }
+
+    /** @return array<string, array{string, string|false|null}> */
+    public static function ieeeXploreIdentifierCases(): array {
+        return [
+            'canonical' => ['https://ieeexplore.ieee.org/document/7106435', '7106435'],
+            'abstract' => ['https://ieeexplore.ieee.org/abstract/document/7106435#abstract', '7106435'],
+            'protocol-relative document' => ['//ieeexplore.ieee.org/document/7106435', '7106435'],
+            'protocol-relative stamp' => ['//ieeexplore.ieee.org/stamp/stamp.jsp?arnumber=7106435', '7106435'],
+            'document subpath' => ['https://ieeexplore.ieee.org/document/7106435/references', '7106435'],
+            'document matching query' => ['https://ieeexplore.ieee.org/document/7106435?arnumber=7106435', '7106435'],
+            'document conflicting query' => ['https://ieeexplore.ieee.org/document/7106435?arnumber=10123367', false],
+            'abstract conflicting query' => ['https://ieeexplore.ieee.org/abstract/document/7106435?ARNUMBER=10123367', false],
+            'invalid port' => ['https://ieeexplore.ieee.org:99999/document/7106435', false],
+            'noncanonical port' => ['https://ieeexplore.ieee.org:8080/document/7106435', false],
+            'encoded path' => ['https://ieeexplore.ieee.org/%64ocument/7106435', false],
+            'encoded identifier in path' => ['https://ieeexplore.ieee.org/document/%37106435', false],
+            'stamp extra path' => ['https://ieeexplore.ieee.org/stamp/stamp.jsp/extra?arnumber=7106435', false],
+            'PDF download extra path' => ['https://ieeexplore.ieee.org/stampPDF/getPDF.jsp/extra?arnumber=7106435', false],
+            'PDF download with conflicting article numbers' => ['https://ieeexplore.ieee.org/stampPDF/getPDF.jsp?arnumber=7106435&arnumber=10123367', false],
+            'short stamp URL with no article number' => ['https://ieeexplore.ieee.org/stamp.jsp?tp=', false],
+            'case conflicting query' => ['https://ieeexplore.ieee.org/stamp/stamp.jsp?arnumber=7106435&ARNUMBER=10123367', false],
+            'dot path' => ['https://ieeexplore.ieee.org/document/7106435/../10123367', false],
+            'invalid document' => ['https://ieeexplore.ieee.org/document/7106435abc', false],
+            'missing document' => ['https://ieeexplore.ieee.org/document/', false],
+            'zero document' => ['https://ieeexplore.ieee.org/document/000', false],
+            'HTML entity separator' => ['https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&amp;arnumber=7106435', '7106435'],
+            'case and DNS root dot' => ['https://IEEEXPLORE.IEEE.ORG./stamp/stamp.jsp?arnumber=7106435', '7106435'],
+            'explicit port' => ['https://ieeexplore.ieee.org:443/stamp/stamp.jsp?arnumber=7106435', '7106435'],
+            'lookalike host' => ['https://ieeexplore.ieee.org.example.test/stamp/stamp.jsp?arnumber=7106435', null],
+            'userinfo spoof' => ['https://ieeexplore.ieee.org@example.test/stamp/stamp.jsp?arnumber=7106435', null],
+            'unrelated IEEE path' => ['https://ieeexplore.ieee.org/search/searchresult.jsp?arnumber=7106435', null],
+            'unrelated website' => ['https://example.test/document/7106435', null],
+            'non HTTP scheme' => ['ftp://ieeexplore.ieee.org/document/7106435', null],
+            'oversized numeric identifier' => ['https://ieeexplore.ieee.org/stamp/stamp.jsp?arnumber=123456789012345678901234567890', '123456789012345678901234567890'],
+            'missing URL' => ['', null],
+        ];
+    }
+
     #[DataProvider('acmProceedingsCitationCases')]
     public function testAcmProceedingsClassificationDuringPageProcessing(
         string $journal, string $isbn, string $extra, string $rest_doi, bool $convert, string $crossref_isbn = '9798400722783'
@@ -180,6 +355,238 @@ final class DoiTest extends testBaseClass {
             'conflicting ISBN' => [$journal . 's', ' |isbn=978-0-262-03384-8', '', $doi, false],
             'periodical issue' => [$journal . 's', $isbn, '|issue=2', $doi, false],
             'different DOI returned by Crossref' => [$journal . 's', $isbn, '', '10.1145/3772318.3790724', false],
+        ];
+    }
+
+    /** @param array<string, mixed> $restOverrides */
+    #[DataProvider('acmCrossrefEvidenceCases')]
+    public function testAcmProceedingsChecksBothRecords(array $restOverrides, string $isbn, bool $convert): void {
+        $doi = '10.1145/3772318.3790723';
+        $paper = 'Y-zipper: 3D Printing Flexible–Rigid Transition Mechanism for Rapid and Reversible Assembly';
+        $volume = 'Proceedings of the 2026 CHI Conference on Human Factors in Computing Systems';
+        $xml = new SimpleXMLElement('<query><doi>' . $doi . '</doi><article_title>' . $paper . '</article_title>' .
+            '<volume_title>' . $volume . '</volume_title>' . ($isbn === '' ? '' : '<isbn>' . $isbn . '</isbn>') .
+            '<year>2026</year><first_page>1</first_page><last_page>17</last_page></query>');
+        $rest = (object) array_replace(['DOI' => $doi, 'type' => 'proceedings-article', 'title' => [$paper],
+            'container-title' => [$volume]], $restOverrides);
+        $this->with_function_stubs([
+            'doi_works' => true, 'doi_active' => true, 'bot_curl_exec' => '', 'curl_exec' => false, 'sleep' => 0,
+            'query_crossref' => $xml, 'query_crossref_newapi' => $rest,
+        ], function () use ($doi, $paper, $volume, $isbn, $convert): void {
+            $citation = '{{cite journal|title=' . $paper . '|journal=' . $volume . '|doi=' . $doi . '}}';
+            $template = $this->process_citation($citation);
+            $this->assertSame($doi, $template->get('doi'));
+            if (!$convert) {
+                $this->assertSame('cite journal', $template->wikiname());
+                $this->assertSame($paper, $template->get('title'));
+                $this->assertSame($volume, $template->get('journal'));
+                $this->assertTrue($template->blank(['isbn', 'chapter', 'page', 'pages', 'date', 'year']));
+                return;
+            }
+            $this->assertSame('cite book', $template->wikiname());
+            $this->assertSame($paper, $template->get('chapter'));
+            $this->assertSame($volume, $template->get('title'));
+            $this->assertSame('1–17', $template->get('pages'));
+            $this->assertSame($isbn, str_replace('-', '', $template->get('isbn')));
+
+            $identifier_only = $this->process_citation('{{cite journal|doi=' . $doi . '}}');
+            $this->assertSame($paper, $identifier_only->get('chapter'));
+            $this->assertSame($volume, $identifier_only->get('title'));
+        });
+    }
+
+    /** @return array<string, array{array<string, mixed>, string, bool}> */
+    public static function acmCrossrefEvidenceCases(): array {
+        $isbn = '9798400722783';
+        return [
+            'matching records' => [['ISBN' => [$isbn], 'page' => '1-17'], $isbn, true],
+            'exact identity without ISBN' => [['page' => '1-17'], '', true],
+            'conflicting REST ISBN' => [['ISBN' => ['9780262033848']], $isbn, false],
+            'conflicting REST typed ISBN' => [
+                ['isbn-type' => [(object) ['type' => 'print', 'value' => '9780262033848']]], $isbn, false,
+            ],
+            'malformed REST ISBN list' => [['ISBN' => $isbn], $isbn, false],
+            'conflicting pages' => [['page' => '30-40'], $isbn, false],
+            'conflicting year' => [['issued' => (object) ['date-parts' => [[2024]]]], $isbn, false],
+            'conflicting OpenURL and REST paper' => [['title' => ['An Unrelated Paper']], $isbn, false],
+        ];
+    }
+
+    #[DataProvider('acmFirstPassCases')]
+    public function testVerifiedAcmFirstPassPreservesLocators(string $fields, ?string $locator, string $value = '1–17'): void {
+        $doi = '10.1145/3772318.3790723';
+        $paper = 'An Example Conference Paper';
+        $book = 'Proceedings of the Example Conference';
+        $xml = '<query><doi>' . $doi . '</doi><article_title>' . $paper . '</article_title>' .
+            '<volume_title>' . $book . '</volume_title><year>2026</year><first_page>1</first_page><last_page>17</last_page></query>';
+        $rest = (object) ['DOI' => $doi, 'type' => 'proceedings-article', 'title' => [$paper],
+            'container-title' => [$book], 'page' => '1-17'];
+        if ($locator !== null) {
+            $rest->{'article-number'} = '7';
+        }
+        $this->with_function_stubs([
+            'doi_works' => true, 'doi_active' => true, 'bot_curl_exec' => '', 'curl_exec' => false, 'sleep' => 0,
+            'query_crossref' => static fn (): SimpleXMLElement => new SimpleXMLElement($xml), 'query_crossref_newapi' => $rest,
+        ], function () use ($doi, $paper, $book, $fields, $locator, $value): void {
+            $citation = '{{cite journal|doi=' . $doi . strtr($fields, ['@paper@' => $paper, '@book@' => $book]) . '}}';
+            $template = $this->process_citation($citation);
+            $this->assertSame('cite book', $template->wikiname());
+            $this->assertSame($paper, $template->get('chapter'));
+            $this->assertSame($book, $template->get('title'));
+            $this->assertTrue($template->blank(['isbn', 'article-number']));
+            $this->assertSame($value, $template->get($locator ?? 'pages'));
+            $this->assertSame($template->parsed_text(), $this->process_citation($template->parsed_text())->parsed_text());
+        });
+    }
+
+    /** @return array<string, array{string, ?string, 2?: string}> */
+    public static function acmFirstPassCases(): array {
+        return [
+            'DOI only' => ['', null],
+            'venue only' => ['|journal=@book@', null],
+            'paper title only' => ['|title=@paper@', null],
+            'supplied numeric pin cite' => ['|title=@paper@|journal=@book@|page=7', 'page', '7'],
+            'supplied textual pin cite' => ['|title=@paper@|journal=@book@|at=Article 7', 'at', 'Article 7'],
+            'supplied range' => ['|title=@paper@|journal=@book@|pages=7–8', 'pages', '7–8'],
+        ];
+    }
+
+    public function testAcmProceedingsVerifySuppliedBookTitleBeforeImport(): void {
+        $doi = '10.1145/3772318.3790723';
+        $paper = 'An Example Conference Paper';
+        $volume = 'Proceedings of the Example Conference';
+        $isbn = '9798400722783';
+        $xml = '<query><doi>' . $doi . '</doi><article_title>' . $paper . '</article_title>' .
+            '<volume_title>' . $volume . '</volume_title><isbn>' . $isbn . '</isbn>' .
+            '<year>2026</year><first_page>1</first_page><last_page>17</last_page></query>';
+        $rest = (object) ['DOI' => $doi, 'type' => 'proceedings-article', 'title' => [$paper],
+            'container-title' => [$volume], 'ISBN' => [$isbn], 'page' => '1-17'];
+        $this->with_function_stubs([
+            'doi_works' => true, 'doi_active' => true, 'bot_curl_exec' => '', 'curl_exec' => false, 'sleep' => 0,
+            'query_crossref' => static fn (): SimpleXMLElement => new SimpleXMLElement($xml), 'query_crossref_newapi' => $rest,
+        ], function () use ($doi, $volume, $isbn): void {
+            $prefix = '{{cite conference|doi=' . $doi . '|book-title=';
+            $matching = $this->process_citation($prefix . $volume . '}}');
+            $this->assertSame('cite conference', $matching->wikiname());
+            $this->assertSame($volume, $matching->get('book-title'));
+            $this->assertSame('2026', $matching->get('date'));
+            $this->assertSame('1–17', $matching->get('pages'));
+            $this->assertSame($isbn, str_replace('-', '', $matching->get('isbn')));
+
+            $conflicting = $this->process_citation($prefix . 'Proceedings of Another Conference}}');
+            $this->assertSame('Proceedings of Another Conference', $conflicting->get('book-title'));
+            $this->assertTrue($conflicting->blank(['date', 'year', 'pages', 'isbn']));
+        });
+    }
+
+    /**
+     * @param string $name
+     * @param string $extra
+     * @param string $xmlExtra
+     * @param array<string, mixed>|null $overrides
+     * @param bool $allowLocators
+     */
+    #[DataProvider('acmUnsafeConversionCases')]
+    public function testAcmPreservesConflictingOrProtectedCitations(
+        string $name, string $extra, string $xmlExtra, ?array $overrides, bool $allowLocators = false
+    ): void {
+        $doi = '10.1145/3772318.3790723';
+        $paper = 'Y-zipper: 3D Printing Flexible–Rigid Transition Mechanism for Rapid and Reversible Assembly';
+        $volume = 'Proceedings of the 2026 CHI Conference on Human Factors in Computing Systems';
+        $xml = new SimpleXMLElement('<query><doi>' . $doi . '</doi><article_title>' . $paper .
+            '</article_title><volume_title>' . $volume . '</volume_title><isbn>9798400722783</isbn>' .
+            '<year>2026</year><first_page>1</first_page><last_page>17</last_page>' . $xmlExtra . '</query>');
+        $rest = $overrides === null ? new stdClass() : (object) array_replace([
+            'DOI' => $doi, 'type' => 'proceedings-article', 'title' => [$paper],
+            'container-title' => [$volume], 'ISBN' => ['9798400722783'], 'page' => '1-17',
+        ], $overrides);
+        $this->with_function_stubs([
+            'doi_works' => true, 'doi_active' => true, 'curl_exec' => false, 'bot_curl_exec' => '',
+            'bot_curl_exec_withFalse' => false, 'sleep' => 0, 'query_crossref' => $xml, 'query_crossref_newapi' => $rest,
+        ], function () use ($doi, $paper, $volume, $name, $extra, $allowLocators): void {
+            $input = '{{' . $name . '|title=' . $paper . '|journal=' . $volume . '|doi=' . $doi . $extra . '}}';
+            $before = $this->make_citation($input);
+            $citation = $this->process_citation($input);
+            $this->assertSame($name, $citation->wikiname());
+            foreach (['doi', 'title', 'journal', 'url', 'archive-url', 'asin', 'page'] as $field) {
+                $this->assertSame($before->get($field), $citation->get($field));
+            }
+            $this->assertTrue($citation->blank(['isbn', 'chapter', 'chapter-url', 'volume', 'issue']));
+            if (!$allowLocators) {
+                $this->assertSame($before->get('pages'), $citation->get('pages'));
+                $this->assertTrue($citation->blank(['date', 'year']));
+            }
+            $this->assertSame($citation->parsed_text(), $this->process_citation($citation->parsed_text())->parsed_text());
+        });
+    }
+
+    #[DataProvider('acmPartialCitationCases')]
+    public function testAcmPartialCitationRejectsConflictingEvidence(string $extra, bool $accepted): void {
+        $doi = '10.1145/3772318.3790723';
+        $paper = 'An Example Conference Paper';
+        $volume = 'Proceedings of the Example Conference';
+        $xml = new SimpleXMLElement('<query><doi>' . $doi . '</doi><article_title>' . $paper . '</article_title>' .
+            '<volume_title>' . $volume . '</volume_title><isbn>9798400722783</isbn><year>2026</year>' .
+            '<first_page>1</first_page><last_page>17</last_page></query>');
+        $rest = (object) ['DOI' => $doi, 'type' => 'proceedings-article', 'title' => [$paper],
+            'container-title' => [$volume], 'ISBN' => ['9798400722783'], 'page' => '1-17'];
+        $template = $this->make_citation('{{cite journal|doi=' . $doi . $extra . '}}');
+        $identity = crossref_proceedings_record_identity($doi, $xml, $rest);
+        $this->assertNotNull($identity);
+        if ($identity === null) {
+            return;
+        }
+        $this->assertSame($accepted, acm_proceedings_citation_agrees($template, $doi, $identity, '9798400722783', $rest) &&
+            crossref_proceedings_citation_page_aliases_agree($template) &&
+            crossref_proceedings_pages_agree($template, $xml, $rest));
+        if (!$accepted) {
+            $this->with_function_stubs([
+                'doi_works' => true, 'doi_active' => true, 'curl_exec' => false, 'bot_curl_exec' => '', 'sleep' => 0,
+                'query_crossref' => $xml, 'query_crossref_newapi' => $rest,
+            ], function () use ($template): void {
+                $before = $template->parsed_text();
+                expand_by_doi($template, true);
+                $this->assertSame($before, $template->parsed_text());
+            });
+        }
+    }
+
+    /** @return array<string, array{string, bool}> */
+    public static function acmPartialCitationCases(): array {
+        return [
+            'matching venue only' => ['|journal=Proceedings of the Example Conference', true],
+            'conflicting venue only' => ['|journal=Proceedings of Another Conference', false],
+            'matching title only' => ['|title=An Example Conference Paper', true],
+            'conflicting title only' => ['|title=An Unrelated Paper', false],
+            'conflicting book title' => ['|book-title=Other Proceedings', false],
+            'conflicting ISBN' => ['|isbn=9780262033848', false],
+            'supplied ISSN' => ['|issn=1234-5679', false],
+            'conflicting article number' => ['|article-number=42', false],
+            'contained numeric pin cite' => ['|at=7', true],
+            'out of range numeric pin cite' => ['|at=900', false],
+            'reversed numeric pin cite' => ['|at=12-3', false],
+            'textual pin cite' => ['|at=Section 3', true],
+            'textual pin cite and numeric alias' => ['|at=Section 3|page=3', false],
+        ];
+    }
+
+    /** @return array<string, array{string, string, string, array<string, mixed>|null, 4?: bool}> */
+    public static function acmUnsafeConversionCases(): array {
+        return [
+            'REST unavailable' => ['cite journal', '', '', null],
+            'REST reports a journal article' => ['cite journal', '', '', ['type' => 'journal-article']],
+            'OpenURL reports a journal issue' => ['cite journal', '', '<journal_title>Other Journal</journal_title><issue>3</issue>', []],
+            'conflicting volume' => ['cite journal', '', '<volume>3</volume>', ['volume' => '4']],
+            'conflicting CS2 ISBN' => ['citation', '', '', ['ISBN' => ['9780262033848']]],
+            'supplied ASIN' => ['cite journal', '|asin=B012345678', '', [], true],
+            'conflicting pin cites' => ['cite journal', '|page=3|pages=4', '', []],
+            'other DOI URL' => ['cite journal', '|url=https://doi.org/10.1145/3772318.3790724', '', []],
+            'other ACM full text with a DNS root dot' => [
+                'cite journal', '|url=https://dl.acm.org./doi/full/10.1145/3772318.3790724', '', [],
+            ],
+            'other ACM full text' => ['cite journal', '|url=https://dl.acm.org/doi/full/10.1145/3772318.3790724', '', []],
+            'archived paper link' => ['cite journal', '|url=https://example.org/paper' .
+                '|archive-url=https://web.archive.org/web/20260101000000/https://example.org/paper|archive-date=2026-01-01', '', [], true],
         ];
     }
 
@@ -964,6 +1371,130 @@ final class DoiTest extends testBaseClass {
         $this->assertNotNull($result);
         $this->assertSame(['123'], $result->title);
         $this->assertSame(['1'], $result->subtitle);
+    }
+
+    #[DataProvider('doiNegotiationGuardCases')]
+    public function testDoiNegotiationWhenOpenUrlIsUnavailable(string $doi, string $url, bool $requestExpected, string $name = 'cite report'): void {
+        $title = 'A Report on an Example Publication';
+        $requests = 0;
+        $response = json_encode([
+            'DOI' => $doi, 'type' => 'report', 'title' => $title, 'publisher' => 'Example Publisher',
+            'issued' => ['date-parts' => [[1996]]], 'page' => '50-77',
+        ], JSON_THROW_ON_ERROR);
+        $this->with_function_stubs([
+            'doi_works' => true, 'doi_active' => true, 'query_crossref' => null, 'curl_exec' => false, 'sleep' => 0,
+            'bot_curl_exec' => static function (CurlHandle $handle) use ($response, &$requests): string {
+                if (str_starts_with((string) curl_getinfo($handle, CURLINFO_EFFECTIVE_URL), 'https://doi.org/')) {
+                    ++$requests;
+                    return $response;
+                }
+                return '';
+            },
+        ], function () use ($doi, $url, $title, $requestExpected, $name, &$requests): void {
+            $template = $this->make_citation('{{' . $name . '|title=' . $title . '|doi=' . $doi . $url . '}}');
+            $before = $template->parsed_text();
+            expand_by_doi($template, true);
+            $this->assertSame($requestExpected ? 1 : 0, $requests);
+            if (!$requestExpected) {
+                $this->assertSame($before, $template->parsed_text());
+                return;
+            }
+            $this->assertSame('Example Publisher', $template->get('publisher'));
+            $this->assertSame('50–77', $template->get('pages'));
+        });
+    }
+
+    /** @return array<string, array{string, string, bool, 3?: string}> */
+    public static function doiNegotiationGuardCases(): array {
+        return [
+            'recognized NIST report' => ['10.6028/NIST.SP.800-53r5', '', false],
+            'NIST in cite web' => ['10.6028/NIST.SP.800-53r5', '', false, 'cite web'],
+            'NIST in CS2' => ['10.6028/NIST.SP.800-53r5', '', false, 'citation'],
+            'Springer chapter without OpenURL' => ['10.1007/978-3-540-78646-7_73', '', false, 'cite web'],
+            'IEEE in unsupported template' => ['10.1109/IEEESTD.2015.7106435', '', false, 'cite report'],
+            'ASTM in unsupported template' => ['10.1520/D638-14', '', false, 'cite report'],
+            'recognized RFC with a conflicting citation URL' => [
+                '10.17487/RFC9110', '|url=https://www.rfc-editor.org/rfc/rfc1950.html', false,
+            ],
+            'other report DOI still uses content negotiation' => ['10.5555/example-report', '', true],
+        ];
+    }
+
+    /** @param array<string, string> $identifiers */
+    #[DataProvider('negotiatedDoiIdentityCases')]
+    public function testNegotiatedDoiIdentity(
+        array $identifiers, bool $expected, string $venue = '', string $doi = '10.1145/3772318.3790723'
+    ): void {
+        $response = json_encode($identifiers + [
+            'type' => 'paper-conference', 'title' => 'An Example Conference Paper',
+            'container-title' => 'An Example Conference', 'page' => '50-77',
+        ], JSON_THROW_ON_ERROR);
+        $this->with_function_stubs([
+            'doi_works' => true, 'doi_active' => true, 'query_crossref' => null,
+            'bot_curl_exec' => $response, 'curl_exec' => false, 'sleep' => 0,
+        ], function () use ($doi, $expected, $venue): void {
+            $input = $venue === '' ? '{{cite web|doi=' . $doi . '}}' :
+                '{{cite journal|doi=' . $doi . '|journal=' . $venue . '|title=An Existing Paper}}';
+            $template = $this->process_citation($input);
+            $this->assertSame($doi, $template->get('doi'));
+            $this->assertSame($expected ? 'An Example Conference Paper' : ($venue === '' ? '' : 'An Existing Paper'), $template->get('title'));
+            $this->assertSame($expected ? '50–77' : '', $template->get('pages'));
+        });
+    }
+
+    /** @return array<string, array{array<string, string>, bool, 2?: string, 3?: string}> */
+    public static function negotiatedDoiIdentityCases(): array {
+        return [
+            'wrong DOI' => [['DOI' => '10.1145/3772318.3790724'], false],
+            'conflicting aliases' => [['DOI' => '10.1145/3772318.3790723', 'doi' => '10.1145/3772318.3790724'], false],
+            'matching ACM DOI is insufficient' => [['DOI' => '10.1145/EXAMPLE'], false, '', '10.1145/example'],
+            'matching lowercase ACM DOI key' => [['doi' => '10.1145/3772318.3790723'], false],
+            'ACM record omits the DOI' => [[], false],
+            'matching non-ACM DOI' => [['DOI' => '10.9999/NEGOTIATED-EXAMPLE'], true, '', '10.9999/negotiated-example'],
+            'matching lowercase non-ACM DOI key' => [['doi' => '10.9999/negotiated-example'], true, '', '10.9999/negotiated-example'],
+            'existing ACM venue cannot be verified through negotiation' => [
+                ['DOI' => '10.1145/3772318.3790723'], false, 'Proceedings of the Existing Conference',
+            ],
+        ];
+    }
+
+    /** @param array<string, mixed> $metadata */
+    #[DataProvider('acmNegotiatedJournalCases')]
+    public function testAcmNegotiationRequiresVerifiedJournalRecord(array $metadata, bool $import): void {
+        $doi = '10.1145/3772318.3790723';
+        $response = json_encode($metadata + ['title' => 'An Example Article', 'page' => '50-77'], JSON_THROW_ON_ERROR);
+        $this->with_function_stubs([
+            'doi_works' => true, 'doi_active' => true, 'query_crossref' => null, 'bot_curl_exec' => $response,
+            'curl_exec' => false, 'sleep' => 0,
+        ], function () use ($doi, $import): void {
+            $template = $this->process_citation('{{cite web|doi=' . $doi . '}}');
+            $this->assertSame($doi, $template->get('doi'));
+            $this->assertSame($import ? 'cite journal' : 'cite web', $template->wikiname());
+            $this->assertSame($import ? 'An Example Article' : '', $template->get('title'));
+            $this->assertSame($import ? '50–77' : '', $template->get('pages'));
+            $this->assertTrue($template->blank('isbn'));
+        });
+    }
+
+    /** @return array<string, array{array<string, mixed>, bool}> */
+    public static function acmNegotiatedJournalCases(): array {
+        $doi = '10.1145/3772318.3790723';
+        $journal = ['type' => 'article-journal', 'container-title' => 'An Example Journal'];
+        $proceedings = ['DOI' => $doi, 'container-title' => 'Proceedings of an Example Conference', 'ISBN' => ['9798400722783']];
+        return [
+            'matching journal DOI' => [$journal + ['DOI' => $doi], true],
+            'matching lowercase journal DOI key' => [$journal + ['doi' => $doi], true],
+            'journal missing DOI' => [$journal, false],
+            'journal with conflicting DOI' => [$journal + ['DOI' => '10.1145/3772318.3790724'], false],
+            'typeless proceedings' => [$proceedings, false],
+            'proceedings with unknown type' => [$proceedings + ['type' => 'article'], false],
+            'journal type with proceedings ISBN' => [$proceedings + ['type' => 'article-journal'], false],
+            'journal type with missing journal' => [['DOI' => $doi, 'type' => 'article-journal'], false],
+            'journal type with malformed journal' => [['DOI' => $doi, 'type' => 'article-journal', 'container-title' => true], false],
+            'journal type with ambiguous journals' => [[
+                'DOI' => $doi, 'type' => 'article-journal', 'container-title' => ['An Example Journal', 'Other Journal'],
+            ], false],
+        ];
     }
 
     public function testDoiJsonHelpersRejectObjectsAndBadPaths(): void {

@@ -1167,22 +1167,76 @@ final class Template
         return $this->convert_proceedings_atomically($paper, $volume_title, $isbn);
     }
 
+    public function convert_verified_acm_proceedings_atomically(string $paper, string $volume_title, string $isbn): bool {
+        return $this->convert_proceedings_atomically($paper, $volume_title, $isbn, true);
+    }
+
     public function convert_verified_acl_proceedings_atomically(string $doi, SimpleXMLElement $openurl, object $rest): bool {
         $identity = verified_acl_isbnless_proceedings($this, $doi, $openurl, $rest);
         return $identity !== null && $this->convert_proceedings_atomically($identity['paper'], $identity['volume'], null);
     }
 
-    private function convert_proceedings_atomically(string $paper, string $volume_title, ?string $isbn): bool {
+    /** Recover a book chapter without overwriting any supplied bibliographic fields. */
+    public function convert_identifier_only_book_atomically(string $paper, string $volume_title): bool {
+        if ($this->wikiname() !== 'cite web' || !$this->can_auto_convert_web_to_cite_book() ||
+            $this->cookie_absent_rebuild_pending() || $this->blank('doi')) {
+            return false;
+        }
+        $original = [];
+        foreach ($this->param as $parameter) {
+            $field = $parameter->param;
+            if (!in_array($field, ['doi', 'doi-access', 's2cid', 's2cid-access'], true) ||
+                array_key_exists($field, $original)) {
+                return false;
+            }
+            $original[$field] = $parameter->val;
+        }
+        $working = clone $this;
+        $working->param = array_map(static fn (Parameter $p): Parameter => clone $p, $this->param);
+        ob_start();
+        try {
+            $working->change_name_to('cite book');
+            if ($working->wikiname() !== 'cite book' ||
+                !$working->add_if_new('title', $volume_title, 'crossref') ||
+                !$working->add_if_new('chapter', $paper, 'crossref') ||
+                !crossref_proceedings_titles_match($working->get('title'), $volume_title) ||
+                !crossref_proceedings_titles_match($working->get('chapter'), $paper)) {
+                return false;
+            }
+            foreach ($original as $field => $value) {
+                if ($working->get3($field) !== $value) {
+                    return false;
+                }
+            }
+        } finally {
+            $staged_output = ob_get_clean();
+        }
+        $this->param = $working->param;
+        $this->name = $working->name;
+        $this->used_by_api = $working->used_by_api;
+        $this->mod_names = $working->mod_names;
+        $this->mod_dashes = $working->mod_dashes;
+        $this->mod_na = $working->mod_na;
+        if ($staged_output !== false) {
+            echo $staged_output;
+        }
+        return true;
+    }
+
+    private function convert_proceedings_atomically(string $paper, string $volume_title, ?string $isbn, bool $acm = false): bool {
         if ($this->wikiname() !== 'cite journal' || !$this->blank([
             'archive-url', 'archiveurl', 'archive-date', 'archivedate', 'url-status', 'deadurl',
             'trans-title', 'script-title', 'trans-journal', 'script-journal',
         ])) {
             return false;
         }
-        // Null is an explicit opt-in for independently verified ISBN-less proceedings.
-        $isbn_key = $isbn === null ? '' : crossref_proceedings_isbn_key($isbn);
-        if (($isbn !== null && !crossref_proceedings_isbn_allowed($isbn)) ||
-            ($isbn === null && (!acl_anthology_paper_doi($this->get_without_comments_and_placeholders('doi')) ||
+        // ACM permits an absent publisher ISBN when the proceedings title matches.
+        $acl = $isbn === null;
+        $isbn ??= '';
+        $has_isbn = !$acl && (!$acm || $isbn !== '');
+        $isbn_key = crossref_proceedings_isbn_key($isbn);
+        if (($has_isbn && !crossref_proceedings_isbn_allowed($isbn)) ||
+            ($acl && (!acl_anthology_paper_doi($this->get_without_comments_and_placeholders('doi')) ||
                 !$this->blank_other_than_comments(ISBN_ALIASES)))) {
             return false;
         }
@@ -1212,29 +1266,43 @@ final class Template
         $working->param = array_map(static fn (Parameter $p): Parameter => clone $p, $this->param);
         ob_start();
         try {
-            if (!convert_acm_proceedings_journal($working, $paper, $volume_title, $isbn ?? '')) {
+            if ($acm) {
+                foreach ([$prefix . 'title' => $paper, $prefix . 'journal' => $volume_title] as $field => $title) {
+                    if ($working->blank_other_than_comments($field)) {
+                        $title = wikify_external_text($title);
+                        if ($title === '' || !$working->add($field, $title)) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            if (!convert_acm_proceedings_journal($working, $paper, $volume_title, $isbn)) {
                 return false;
             }
-            if ($isbn !== null && $working->blank('isbn') && !$working->add_if_new('isbn', $isbn, 'crossref')) {
+            if ($has_isbn && $working->blank('isbn') && !$working->add_if_new('isbn', $isbn, 'crossref')) {
                 return false;
             }
-            if ($isbn === null && $working->blank('publisher') &&
+            if ($acl && $working->blank('publisher') &&
                 !$working->add_if_new('publisher', 'Association for Computational Linguistics', 'crossref')) {
                 return false;
             }
+            $titles_match = $acm ? 'str_equivalent' : 'crossref_proceedings_titles_match';
             if ($working->wikiname() !== 'cite book' ||
-                ($isbn === null && !str_i_same($working->get('publisher'), 'Association for Computational Linguistics')) ||
-                !crossref_proceedings_titles_match($working->get('chapter'), $paper) ||
-                !crossref_proceedings_titles_match($working->get('title'), $volume_title) ||
-                ($isbn === null ? !$working->blank_other_than_comments(ISBN_ALIASES) :
-                    crossref_proceedings_isbn_key($working->get('isbn')) !== $isbn_key) ||
+                ($acl && (!str_i_same($working->get('publisher'), 'Association for Computational Linguistics') ||
+                    !$working->blank_other_than_comments(ISBN_ALIASES))) ||
+                !$titles_match($working->get('chapter'), $paper) ||
+                !$titles_match($working->get('title'), $volume_title) ||
+                ($has_isbn && crossref_proceedings_isbn_key($working->get('isbn')) !== $isbn_key) ||
                 !$working->blank([...WORK_ALIASES, ...ISSUE_ALIASES, 'issn', 'eissn',
                     'CITATION_BOT_PLACEHOLDER_title', 'CITATION_BOT_PLACEHOLDER_journal'])) {
                 return false;
             }
             foreach ($original as $field => $value) {
                 if (mb_trim($value) !== '' && $working->get3($renamed[$field] ?? $field) !== $value) {
-                    return false;
+                    // The ACM converter can canonicalize a plain proceedings title after matching its ISBN.
+                    if (!$acm || $field !== $prefix . 'journal' || strpbrk($value, "[<'&") !== false) {
+                        return false;
+                    }
                 }
             }
         } finally {

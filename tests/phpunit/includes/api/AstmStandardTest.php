@@ -202,9 +202,51 @@ final class AstmStandardTest extends testBaseClass {
         return [
             '|chapter-url=https://doi.org/10.1520/D0638-10' => ['|chapter-url=https://doi.org/10.1520/D0638-10'],
             '|conference-url=https://doi.org/10.1520/D0638-10' => ['|conference-url=https://doi.org/10.1520/D0638-10'],
+            'other native ASTM revision' => ['|url=https://www.astm.org/d0638-14.html'],
             '|conferenceurl=https://dx.doi.org/10.1520/D0638-10' => ['|conferenceurl=https://dx.doi.org/10.1520/D0638-10'],
             '|chapterurl=https://doi.org/10.1520/D0638-10' => ['|chapterurl=https://doi.org/10.1520/D0638-10'],
         ];
+    }
+
+    public function testMatchingAstmPublisherLinkAllowsEnrichment(): void {
+        $doi = '10.1520/D0638-22';
+        $url = 'https://www.astm.org/d0638-22.html';
+        $template = $this->make_citation('{{cite book|title=ASTM D638-22|doi=' . $doi . '|url=' . $url . '}}');
+        apply_astm_standard($template, $doi, ['chapter' => 'Standard Test Method for Tensile Properties of Plastics',
+            'designation' => 'ASTM D638-22', 'title' => 'ASTM D638-22', 'publisher' => 'ASTM International',
+            'isbn' => '', 'year' => '2022']);
+        $this->assertSame('ASTM International', $template->get('publisher'));
+        $this->assertSame($url, $template->get('url'));
+    }
+
+    #[DataProvider('astmStoreEditionCases')]
+    public function testAstmStoreEditionDuringPageProcessing(string $revision, bool $enrich): void {
+        $doi = '10.1520/D0638-22';
+        $chapter = 'Standard Test Method for Tensile Properties of Plastics';
+        $publisher = 'ASTM International';
+        $url = 'https://store.astm.org/d0638-' . $revision . '.html';
+        $xml = '<doi_records><doi_record><crossref><standard><standard_metadata>' .
+            '<titles><title>' . $chapter . '</title></titles>' .
+            '<designators><std_as_published><std_designator>ASTM D638-22</std_designator>' .
+            '</std_as_published></designators><approval_date><year>2022</year></approval_date>' .
+            '<publisher><publisher_name>' . $publisher . '</publisher_name></publisher>' .
+            '<doi_data><doi>' . $doi . '</doi></doi_data></standard_metadata></standard></crossref></doi_record></doi_records>';
+        $this->with_function_stubs([
+            'doi_works' => true, 'doi_active' => true, 'curl_exec' => false, 'sleep' => 0,
+            'bot_curl_exec' => static fn (CurlHandle $handle): string =>
+                str_contains((string) curl_getinfo($handle, CURLINFO_EFFECTIVE_URL), '/transform/application/vnd.crossref.unixref+xml?') ? $xml : '',
+        ], function () use ($doi, $url, $chapter, $publisher, $enrich): void {
+            $template = $this->process_citation('{{cite book|title=ASTM D638-22|doi=' . $doi . '|url=' . $url . '}}');
+            $this->assertSame($doi, $template->get('doi'));
+            $this->assertSame($url, $template->get('url'));
+            $this->assertSame($enrich ? $chapter : '', $template->get('chapter'));
+            $this->assertSame($enrich ? $publisher : '', $template->get('publisher'));
+        });
+    }
+
+    /** @return array<string, array{string, bool}> */
+    public static function astmStoreEditionCases(): array {
+        return ['matching store edition' => ['22', true], 'different store edition' => ['14', false]];
     }
 
     #[DataProvider('rollbackExpansion')]

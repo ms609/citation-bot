@@ -660,9 +660,28 @@ final class TemplatePart3Test extends testBaseClass {
     }
 
     public function testConvertJournalToBook(): void {
-        $text = '{{Cite journal|doi=10.1007/978-3-540-74735-2_15|pmid=<!-- -->|pmc=<!-- -->}}';
-        $expanded = $this->process_citation($text);
-        $this->assertSame('cite book', $expanded->wikiname());
+        $doi = '10.1007/978-3-540-74735-2_15';
+        $paper = 'AES Encryption Implementation and Analysis on Commodity Graphics Processing Units';
+        $book = 'Cryptographic Hardware and Embedded Systems – CHES 2007';
+        $series = 'Lecture Notes in Computer Science';
+        $xml = new SimpleXMLElement('<query><doi>' . $doi . '</doi><article_title>' . $paper .
+            '</article_title><volume_title>' . $book . '</volume_title><series_title>' . $series .
+            '</series_title><isbn>978-3-540-74735-2</isbn><year>2007</year><volume>4727</volume>' .
+            '<first_page>209</first_page><last_page>226</last_page></query>');
+        $rest = (object) ['DOI' => $doi, 'type' => 'book-chapter', 'title' => [$paper],
+            'container-title' => [$book, $series], 'publisher' => 'Springer Berlin Heidelberg',
+            'ISBN' => ['978-3-540-74735-2'], 'volume' => '4727',
+            'issued' => (object) ['date-parts' => [[2007]]], 'page' => '209-226'];
+        $this->with_function_stubs([
+            'doi_works' => true, 'doi_active' => true, 'bot_curl_exec' => '', 'curl_exec' => false, 'sleep' => 0,
+            'query_crossref' => $xml, 'query_crossref_newapi' => $rest,
+        ], function () use ($doi, $paper, $book): void {
+            $expanded = $this->process_citation('{{Cite journal|doi=' . $doi . '|pmid=<!-- -->|pmc=<!-- -->}}');
+            $this->assertSame('cite book', $expanded->wikiname());
+            $this->assertSame($doi, $expanded->get('doi'));
+            $this->assertSame($paper, $expanded->get('chapter'));
+            $this->assertSame($book, $expanded->get('title'));
+        });
     }
 
     public function testRenameToJournal(): void {

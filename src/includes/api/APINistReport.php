@@ -20,7 +20,7 @@ function verified_nist_report_number(Template $template, string $doi, SimpleXMLE
     $titles = $record->title ?? null;
     $record_doi = $record->DOI ?? null;
     $publisher = $record->publisher ?? null;
-    if ($designation === '' || $template->wikiname() !== 'cite report' ||
+    if ($designation === '' || $template->cookie_absent_rebuild_pending() ||
         !str_i_same($template->get_without_comments_and_placeholders('doi'), $doi) ||
         ($record->type ?? null) !== 'report' || !is_string($record_doi) || !str_i_same($record_doi, $doi) ||
         count($openurl->doi) !== 1 || !str_i_same((string) $openurl->doi, $doi) ||
@@ -34,7 +34,8 @@ function verified_nist_report_number(Template $template, string $doi, SimpleXMLE
         !is_array($titles) || count($titles) !== 1 || !is_string($titles[0] ?? null) ||
         !crossref_proceedings_title_valid($titles[0]) ||
         !crossref_proceedings_titles_match($titles[0], (string) $openurl->article_title) ||
-        !crossref_proceedings_titles_match($titles[0], $template->get_without_comments_and_placeholders('title')) ||
+        (!$template->blank_other_than_comments('title') &&
+            !crossref_proceedings_titles_match($titles[0], $template->get_without_comments_and_placeholders('title'))) ||
         !is_string($publisher) ||
         !str_i_same($publisher, 'National Institute of Standards and Technology') ||
         !$template->blank_other_than_comments(['issue', 'id', 'publication-number', 'report-number',
@@ -83,7 +84,7 @@ function verified_nist_report_number(Template $template, string $doi, SimpleXMLE
 
 function enrich_nist_report(Template $template, string $doi, SimpleXMLElement $openurl, object $record): bool {
     $number = verified_nist_report_number($template, $doi, $openurl, $record);
-    return $number !== '' && $template->blank('number') && $template->add_if_new('number', $number, 'crossref');
+    return $number !== '' && $template->wikiname() === 'cite report' && $template->blank('number') && $template->add_if_new('number', $number, 'crossref');
 }
 
 /** Reject malformed numeric calendar dates without reinterpreting textual citation dates. */

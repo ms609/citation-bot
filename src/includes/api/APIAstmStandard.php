@@ -113,12 +113,8 @@ function apply_astm_standard(Template $template, string $doi, array $standard): 
             return;
         }
     }
-    foreach (['url', 'conference-url', 'conferenceurl', ...CHAPTER_URL_ALIASES] as $field) {
-        $url = $template->get_without_comments_and_placeholders($field);
-        if (preg_match('~\Ahttps?://(?:dx\.)?doi\.org\.?(?::[0-9]+)?/([^?#]+)~i', $url, $parts) === 1 &&
-            !str_i_same(rawurldecode($parts[1]), $doi)) {
-            return;
-        }
+    if (!crossref_citation_urls_agree($template, $doi)) {
+        return;
     }
     $template->apply_verified_standard_atomically($doi, $standard);
 }
