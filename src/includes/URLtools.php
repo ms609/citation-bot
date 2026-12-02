@@ -1274,9 +1274,9 @@ function find_identifiers_in_urls_INSIDE(Template $template, string $url, string
                 } elseif (($query === '' || $query === 'reload=true') &&
                     preg_match('~\A/(?:abstract/)?document/([0-9]+)/?\z~i', $path, $matches) === 1) {
                     $document_id = $matches[1];
-                } elseif (preg_match('~\A/(?:xpl/articleDetails|xpls?/(?:free)?abs_all)\.jsp\z~i', $path) === 1 &&
-                    preg_match_all('~(?:\A|&)arnumber=([0-9]+)(?=&|\z)~i', $query, $matches) === 1) {
-                    $document_id = $matches[1][0];
+                } elseif (preg_match('~\A/(?:xpl/articleDetails|xpls?/(?:free)?abs_all)\.jsp\z~i', $path) === 1) {
+                    $legacy_id = ieee_xplore_document_identifier($url);
+                    $document_id = is_string($legacy_id) ? $legacy_id : '';
                 }
                 if ($document_id !== '') {
                     $document_id = mb_ltrim($document_id, '0') ?: '0';

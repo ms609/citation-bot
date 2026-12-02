@@ -19,7 +19,7 @@ final class SpringerChapterRecoveryTest extends testBaseClass {
     public function testRecovery(?array $overrides, string $xmlExtra, string $citationExtra, bool $expected): void {
         $xml = new SimpleXMLElement('<query><doi>' . self::DOI . '</doi><article_title>' . self::PAPER .
             '</article_title><volume_title>' . self::BOOK . '</volume_title><series_title>' . self::SERIES .
-            '</series_title><isbn>978-3-540-78645-0</isbn><year>2008</year><volume>4956</volume>' .
+            '</series_title><isbn type="print">978-3-540-78645-0</isbn><year>2008</year><volume>4956</volume>' .
             '<first_page>663</first_page><last_page>668</last_page>' . $xmlExtra . '</query>');
         $rest = $overrides === null ? new stdClass() : (object) array_replace([
             'DOI' => self::DOI, 'type' => 'book-chapter', 'title' => [self::PAPER],
@@ -424,6 +424,11 @@ final class SpringerChapterRecoveryTest extends testBaseClass {
             'conflicting electronic ISBN during outage' => [$paper, 'electronic', '9780262033848', false, false],
             'invalid electronic ISBN during outage' => [$paper, 'electronic', '9783540786468', false, false],
             'print ISBN during outage' => [$paper, 'print', $print, false, true],
+            'invalid print ISBN during outage' => [$paper, 'print', '9783540786451', false, false],
+            'invalid untyped ISBN during outage' => [$paper, '', '9783540786451', false, false],
+            'untagged ISBN matching the DOI during outage' => [$paper, '', $electronic, false, true],
+            'uncorroborated untyped ISBN during outage' => [$paper, '', $other_print, false, false],
+            'electronic ISBN mislabelled as print' => [$paper, 'print', $electronic, false, false],
             'matching electronic ISBN with REST' => [$paper, 'electronic', $electronic, true, true],
             'REST lists the XML electronic ISBN as print' => [$paper, 'electronic', $print, true, false],
             'matching print ISBN with REST' => [$paper, 'print', $print, true, true],
@@ -512,8 +517,60 @@ final class SpringerChapterRecoveryTest extends testBaseClass {
             'conflicting encoded PDF' => ['https://link.springer.com/content/pdf/10.1007%2F978-3-540-78646-7_74.pdf#page=2', false],
             'conflicting protocol-relative chapter' => ['//link.springer.com/chapter/10.1007/978-3-540-78646-7_74', false],
             'different encoded Springer chapter' => ['https://link.springer.com/chapter/10.1007%2F978-3-540-78646-7_74#chapter', false],
+            'legacy full text' => ['https://link.springer.com/chapter/' . self::DOI . '/fulltext.html', true],
+            'legacy full text with encoding and query' => [
+                'https://link.springer.com/chapter/10.1007%2F978-3-540-78646-7_75/fulltext.html?source=legacy', true,
+            ],
+            'legacy full text for another chapter' => [
+                'https://link.springer.com/chapter/10.1007/978-3-540-78646-7_74/fulltext.html', false,
+            ],
+            'verified print book link' => ['https://link.springer.com/book/978-3-540-78645-0', true],
+            'verified electronic book link' => ['https://link.springer.com/book/10.1007/978-3-540-78646-7', true],
+            'unrelated book ISBN' => ['https://link.springer.com/book/978-0-262-03384-8', false],
+            'unrelated book DOI' => ['https://rd.springer.com/book/10.1007/978-0-262-03384-8', false],
             'matching legacy Springer chapter' => ['https://rd.springer.com/chapter/' . self::DOI, true],
             'different legacy Springer chapter' => ['https://rd.springer.com/chapter/10.1007%2F978-3-540-78646-7_74#chapter', false],
+        ];
+    }
+
+    #[DataProvider('springerConferenceCases')]
+    public function testVerifiedSpringerConferenceRetainsTemplate(string $name, string $fields, bool $enrich): void {
+        $xml = new SimpleXMLElement('<query><doi>' . self::DOI . '</doi><article_title>' . self::PAPER .
+            '</article_title><volume_title>' . self::BOOK . '</volume_title><series_title>' . self::SERIES .
+            '</series_title><isbn type="print">978-3-540-78645-0</isbn><year>2008</year><volume>4956</volume>' .
+            '<first_page>663</first_page><last_page>668</last_page></query>');
+        $rest = (object) ['DOI' => self::DOI, 'type' => 'book-chapter', 'title' => [self::PAPER],
+            'container-title' => [self::BOOK, self::SERIES], 'publisher' => 'Springer Berlin Heidelberg',
+            'ISBN' => ['9783540786450', '9783540786467'], 'volume' => '4956',
+            'issued' => (object) ['date-parts' => [[2008]]], 'page' => '663-668'];
+        $this->with_function_stubs([
+            'doi_works' => true, 'doi_active' => true, 'bot_curl_exec' => '', 'curl_exec' => false, 'sleep' => 0,
+            'query_crossref' => $xml, 'query_crossref_newapi' => $rest,
+        ], function () use ($name, $fields, $enrich): void {
+            $template = $this->make_citation('{{' . $name . '|doi=' . self::DOI . $fields . '}}');
+            $before = $template->parsed_text();
+            expand_by_doi($template, true);
+            $this->assertSame($name, $template->wikiname());
+            if (!$enrich) {
+                $this->assertSame($before, $template->parsed_text());
+                return;
+            }
+            $this->assertSame(self::PAPER, $template->get('title'));
+            $this->assertSame(self::BOOK, $template->get('book-title'));
+            $this->assertSame('2008', $template->get('date') ?: $template->get('year'));
+            $this->assertSame('663–668', $template->get('pages'));
+            $this->assertSame('', $template->get('chapter'));
+        });
+    }
+
+    /** @return array<string, array{string, string, bool}> */
+    public static function springerConferenceCases(): array {
+        return [
+            'existing conference book title' => ['cite conference', '|book-title=' . self::BOOK, true],
+            'conference identified by DOI' => ['cite conference', '', true],
+            'conflicting conference book title' => ['cite conference', '|book-title=Unrelated Proceedings', false],
+            'conflicting conference paper title' => ['cite conference', '|title=Unrelated Paper', false],
+            'unsupported thesis template' => ['cite thesis', '', false],
         ];
     }
 

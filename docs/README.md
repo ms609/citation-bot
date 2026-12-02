@@ -62,8 +62,9 @@ full XML record to format compatible citations as `{{cite book}}`. It puts the
 standard designation in `|title=` and the descriptive title in `|chapter=`.
 Existing publication dates and page ranges are preserved. IEEE and ASTM
 conversion declines citations with a DOI or recognized publisher URL for a different edition.
-IEEE Xplore PDF stamp links are checked without removing the supplied URL;
-missing, invalid, or conflicting article numbers prevent standards enrichment.
+IEEE Xplore PDF stamp links and legacy article links are checked without an
+extra request. Missing, invalid, or conflicting article numbers prevent
+standards enrichment.
 Recognized standards do not use generic DOI expansion on unsupported templates.
 
 For other publishers, DOI expansion can convert an existing journal citation
@@ -76,20 +77,31 @@ parameters survive. If conversion is declined, that book-like Crossref record
 can fill only missing year and numeric page locators when both records and the
 existing citation agree on publication identity. Title matching is case-sensitive;
 only adjacent documented publication years and verified numeric page ranges are accepted.
-ACM proceedings use the same Crossref identity, ISBN, and locator checks. An
-exact proceedings title can support conversion when the ISBN is absent.
+ACM proceedings use the same Crossref identity, ISBN, and locator checks.
+Ordinary ACM books and chapters use book metadata when both records agree on
+their type and DOI. An exact proceedings title can support conversion when
+the ISBN is absent. When both records corroborate a print and electronic
+edition, the bot keeps an existing matching ISBN or leaves the field blank.
 With a matching ISBN, a supplied journal title may be corrected when its final
 word is missing a plural s. Supplied paper titles and book titles must match
 with case and punctuation preserved.
 Conversion and ISBN addition are staged together so an existing identifier or
-link survives. DOI content negotiation rejects a supplied DOI for another work
-and does not substitute a single record for targeted publisher verification.
+link survives. DOI content negotiation compares equivalent URL-encoded
+identifiers and rejects a DOI for another work. Targeted publisher checks
+require their designated metadata sources.
 
 Identifier-only Springer Lecture Notes web citations can recover the chapter
 and book titles when Crossref OpenURL verifies the chapter and REST is unavailable
-or confirms the identity with unusable optional metadata. A valid conflicting
-ISBN list prevents recovery. An empty successful
-REST response cannot establish identity. Recognized NIST report and RFC DOIs
+or confirms the identity with unusable optional metadata. OpenURL ISBNs must
+be valid and agree with their edition labels. An untyped ISBN that differs from
+the chapter's electronic ISBN needs REST corroboration. A successful REST
+response with no identity evidence blocks recovery.
+Fully verified Springer conference citations keep `{{cite conference}}`
+and use `|title=` for the paper and `|book-title=` for the proceedings. The
+verification checks legacy full-text chapter links and ISBN-bearing Springer
+book links against the chapter and its corroborated editions. Springer Lecture
+Notes enrichment supports book, journal, web, conference, and CS2 citations
+that pass their identity checks. Recognized NIST report and RFC DOIs
 require the targeted Crossref checks regardless of citation template.
 A NIST citation with a cookieAbsent placeholder can be rebuilt after both
 Crossref records verify the report and the original citation evidence agrees.
