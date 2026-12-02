@@ -1246,9 +1246,20 @@ final class TemplatePart3Test extends testBaseClass {
     }
 
     public function testMultipleYears(): void {
-        $text = '{{cite journal|doi=10.1080/1323238x.2006.11910818}}'; // Crossref has <year media_type="online">2017</year><year media_type="print">2006</year>
-        $expanded = $this->process_citation($text);
-        $this->assertSame('2006', $expanded->get2('date'));
+        $doi = '10.1080/1323238x.2006.11910818';
+        $xml = '<query><doi>' . $doi . '</doi><year media_type="online">2017</year><year media_type="print">2006</year></query>';
+        $this->with_function_stubs([
+            'doi_works' => true,
+            'doi_active' => true,
+            'bot_curl_exec' => '',
+            'curl_exec' => false,
+            'sleep' => 0,
+            'query_crossref' => static fn (): SimpleXMLElement => new SimpleXMLElement($xml),
+            'query_crossref_newapi' => new stdClass(),
+        ], function () use ($doi): void {
+            $expanded = $this->process_citation('{{cite journal|doi=' . $doi . '}}');
+            $this->assertSame('2006', $expanded->get2('date'));
+        });
     }
 
     public function testDuplicateParametersFlagging(): void {

@@ -87,8 +87,9 @@ ACM proceedings title. The rest of the supplied title, including its markup,
 is preserved. Paper and book titles must match with case and punctuation
 preserved. Conversion and ISBN addition are staged together.
 
-Crossref OpenURL and negotiated DOI records must identify the requested DOI
-before the bot imports metadata. Equivalent URL-encoded DOIs are accepted.
+Crossref OpenURL, Crossref REST and negotiated DOI records must identify
+the requested DOI before the bot imports fields from them. Equivalent
+URL-encoded DOIs are accepted.
 Targeted publisher checks require their designated metadata sources.
 
 Springer Lecture Notes title-only recovery converts eligible web citations

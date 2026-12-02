@@ -92,7 +92,8 @@ final class MetadataConflictTest extends testBaseClass {
             'preserve cited year' => [$print . $online, '|year=2023', '2023'],
             'duplicate print medium' => [$print . $print, '', ''],
             'unlabeled third year' => [$online . $print . '<year>2024</year>', '', ''],
-            'incompatible years' => [$print . '<year media_type="online">2020</year>', '', ''],
+            'digitized backfile print then online' => ['<year media_type="print">2006</year><year media_type="online">2017</year>', '', '2006'],
+            'digitized backfile online then print' => ['<year media_type="online">2017</year><year media_type="print">2006</year>', '', '2006'],
             'single unlabeled year' => ['<year>2021</year>', '', '2021'],
         ];
     }
@@ -135,6 +136,50 @@ final class MetadataConflictTest extends testBaseClass {
             'different numbered part despite matching REST title' => [self::TITLE . ': Part 2', false],
             'another work despite matching REST title' => ['An inventory of moss species in Patagonia', false],
         ];
+    }
+
+    /** @param array<string, mixed> $rest */
+    #[DataProvider('crossrefRestDoiCases')]
+    public function testCrossrefVerifiesRestDoiBeforeImportingMetadata(array $rest, string $title, string $article_number): void {
+        $template = $this->make_citation('{{cite journal|doi=' . self::DOI . '}}');
+        $xml = new SimpleXMLElement('<query><doi>' . self::DOI . '</doi><article_title>' . self::TITLE .
+            '</article_title><journal_title>' . self::JOURNAL . '</journal_title></query>');
+        $this->with_function_stubs([
+            'doi_works' => true, 'doi_active' => true, 'query_crossref' => $xml,
+            'query_crossref_newapi' => (object) $rest,
+        ], function () use ($template, $title, $article_number): void {
+            expand_by_doi($template, true);
+            $this->assertSame($title, $template->get('title'));
+            $this->assertSame($article_number, $template->get('article-number'));
+        });
+    }
+
+    /** @return array<string, array{array<string, mixed>, string, string}> */
+    public static function crossrefRestDoiCases(): array {
+        $fields = ['article-number' => 'e1234', 'type' => 'journal-article', 'title' => ['Unrelated REST title']];
+        return [
+            'REST unavailable' => [[], self::TITLE, ''],
+            'missing DOI leaves OpenURL fields usable' => [$fields, self::TITLE, ''],
+            'matching DOI supplies REST fields' => [['DOI' => self::DOI, 'article-number' => 'e1234'], self::TITLE, 'e1234'],
+            'encoded DOI supplies REST fields' => [['DOI' => '10.1000%2FCORAL-RECOVERY', 'article-number' => 'e1234'], self::TITLE, 'e1234'],
+            'different DOI' => [['DOI' => '10.1000/unrelated'] + $fields, '', ''],
+            'malformed DOI' => [['DOI' => [self::DOI]] + $fields, '', ''],
+        ];
+    }
+
+    public function testAcmProceedingsClaimWithoutRestDoiCannotFallThroughToGenericImport(): void {
+        $doi = '10.1145/3772318.3790723';
+        $template = $this->make_citation('{{cite journal|doi=' . $doi . '}}');
+        $xml = new SimpleXMLElement('<query><doi>' . $doi . '</doi><article_title>' . self::TITLE .
+            '</article_title><journal_title>' . self::JOURNAL . '</journal_title></query>');
+        $before = $template->parsed_text();
+        $this->with_function_stubs([
+            'doi_works' => true, 'doi_active' => true, 'query_crossref' => $xml,
+            'query_crossref_newapi' => (object) ['type' => 'proceedings-article'],
+        ], function () use ($template, $before): void {
+            expand_by_doi($template, true);
+            $this->assertSame($before, $template->parsed_text());
+        });
     }
 
     #[DataProvider('crossrefArticleNumberCases')]

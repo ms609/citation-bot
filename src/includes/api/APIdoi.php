@@ -169,12 +169,16 @@ function expand_by_doi(Template $template, bool $force = false): void {
             // Keep the publisher's volume title even when book-title is already set.
             $spie_volume_title = (string) ($crossRef->volume_title ?? '');
             $rest_response = query_crossref_newapi($doi);
-            if ($rest_response !== null && property_exists($rest_response, 'DOI')) {
-                if (!is_string($rest_response->DOI) || !doi_metadata_identifiers_match($rest_response->DOI, $doi)) {
+            // A rejected REST record can still identify a candidate that requires targeted verification.
+            $springer_candidate = springer_lecture_notes_candidate($doi, $crossRef, $rest_response);
+            $rest_reports_proceedings = ($rest_response->type ?? null) === 'proceedings-article';
+            if ($rest_response !== null && get_object_vars($rest_response) !== []) {
+                if (!property_exists($rest_response, 'DOI')) {
+                    $rest_response = null;
+                } elseif (!is_string($rest_response->DOI) || !doi_metadata_identifiers_match($rest_response->DOI, $doi)) {
                     if (!$template->cookie_absent_rebuild_pending()) {
                         return;
                     }
-                    // OpenURL already established the rebuild identity. Discard the conflicting REST record.
                     $rest_response = null;
                 } elseif (!str_i_same($rest_response->DOI, $doi)) {
                     $rest_response = clone $rest_response;
@@ -183,11 +187,6 @@ function expand_by_doi(Template $template, bool $force = false): void {
             }
             $crossRefNewAPI = $rest_response ?? new stdClass();
             $crossref_rest_doi = doi_json_scalar($crossRefNewAPI->DOI ?? null) ?? '';
-            if ($template->cookie_absent_rebuild_pending() && !str_i_same($crossref_rest_doi, $doi)) {
-                $crossRefNewAPI = new stdClass();
-                $crossref_rest_doi = '';
-            }
-            $springer_candidate = springer_lecture_notes_candidate($doi, $crossRef, $crossRefNewAPI);
             if (!$is_acm_doi && !$springer_candidate && $template->has('book-title')) {
                 unset($crossRef->volume_title);
             }
@@ -285,7 +284,7 @@ function expand_by_doi(Template $template, bool $force = false): void {
             }
             $preserve_acm_locator = false;
             $crossref_isbn = (string) $crossRef->isbn;
-            if ($is_acm_doi && acm_requires_proceedings_verification($crossRef, $crossRefNewAPI, $doi)) {
+            if ($is_acm_doi && ($rest_reports_proceedings || acm_requires_proceedings_verification($crossRef, $crossRefNewAPI, $doi))) {
                 $identity = crossref_proceedings_record_identity($doi, $crossRef, $crossRefNewAPI);
                 $openurl_type = (string) ($crossRef->doi['type'] ?? '');
                 $cited_isbn = $template->get_without_comments_and_placeholders('isbn');
@@ -331,7 +330,7 @@ function expand_by_doi(Template $template, bool $force = false): void {
                 return;
             }
             if (acl_anthology_paper_doi($doi) && $template->wikiname() === 'cite journal' &&
-                ($crossref_type === 'proceedings-article' || (isset($crossRef->volume_title) && !isset($crossRef->journal_title)))) {
+                ($rest_reports_proceedings || (isset($crossRef->volume_title) && !isset($crossRef->journal_title)))) {
                 if (!acl_citation_dates_valid($template) || !acl_citation_urls_agree($template, $doi) ||
                     !crossref_proceedings_citation_page_aliases_agree($template, false)) {
                     return;
@@ -346,7 +345,7 @@ function expand_by_doi(Template $template, bool $force = false): void {
                 ($template->has('journal') || $template->has('CITATION_BOT_PLACEHOLDER_journal')) &&
                 ($template->has('title') || $template->has('CITATION_BOT_PLACEHOLDER_title')) &&
                 ((isset($crossRef->volume_title) && isset($crossRef->isbn) && !isset($crossRef->journal_title)) ||
-                    ($crossref_type === 'proceedings-article' && (isset($crossRef->volume_title) || isset($crossRef->isbn))))) {
+                    ($rest_reports_proceedings && (isset($crossRef->volume_title) || isset($crossRef->isbn))))) {
                 $verified = verified_crossref_book_proceedings($template, $doi, $crossRef, $crossRefNewAPI);
                 if ($verified === null || !$template->convert_verified_proceedings_atomically(
                     $verified['paper'], $verified['volume'], $verified['isbn']
@@ -1435,7 +1434,7 @@ function crossref_openurl_publication_years(SimpleXMLElement $openurl): ?array {
         }
         $years[$medium] = (int) $value;
     }
-    if (count($years) > 1 && (isset($years['']) || max($years) - min($years) > 1)) {
+    if (count($years) > 1 && isset($years[''])) {
         return null;
     }
     return $years;
@@ -1729,7 +1728,7 @@ function parse_crossref_xml_response(string $raw_xml): ?SimpleXMLElement {
 /** A resolved record must contain exactly one scalar DOI for the requested work. */
 function crossref_openurl_doi_agrees(SimpleXMLElement $openurl, string $doi): bool {
     $identifier = $openurl->doi;
-    if (count($identifier) !== 1 || $identifier->xpath('./*') !== [] ||
+    if (!$identifier instanceof SimpleXMLElement || $identifier->count() !== 1 || $identifier->xpath('./*') !== [] ||
         !doi_metadata_identifiers_match((string) $identifier, $doi)) {
         return false;
     }

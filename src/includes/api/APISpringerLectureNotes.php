@@ -53,11 +53,11 @@ function springer_openurl_identity_agrees(string $doi, SimpleXMLElement $openurl
 
 /** Return the OpenURL series, an empty string for absence, or false for ambiguous or unrecognized data. */
 function springer_openurl_series(SimpleXMLElement $openurl): string|false {
-    $field = $openurl->series_title;
-    if (count($field) === 0) {
+    if (!isset($openurl->series_title)) {
         return '';
     }
-    if (count($field) !== 1 || $field->xpath('./*') !== []) {
+    $field = $openurl->series_title;
+    if ($field->count() !== 1 || $field->xpath('./*') !== []) {
         return false;
     }
     $series = springer_lecture_notes_series((string) $field);

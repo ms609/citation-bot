@@ -432,6 +432,10 @@ final class SpringerChapterRecoveryTest extends testBaseClass {
             'REST series with missing OpenURL series' => [
                 json_encode(['status' => 'ok', 'message' => $identity], JSON_THROW_ON_ERROR), 200, true, true, false,
             ],
+            'REST identifies the series but omits the DOI' => [
+                json_encode(['status' => 'ok', 'message' => array_diff_key($identity, ['DOI' => true])], JSON_THROW_ON_ERROR),
+                200, false, true, false,
+            ],
             'OpenURL series with missing REST series' => [
                 json_encode(['status' => 'ok', 'message' => array_replace($identity, ['container-title' => [self::BOOK]])], JSON_THROW_ON_ERROR),
                 200, true,

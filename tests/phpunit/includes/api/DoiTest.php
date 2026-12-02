@@ -375,6 +375,8 @@ final class DoiTest extends testBaseClass {
                 '<year media_type="online">2025</year><year media_type="print">2026</year>'],
             'adjacent print and online years corroborated by REST' => [$journal, $isbn, '', $doi, true, '9798400722783',
                 '<year media_type="online">2025</year><year media_type="print">2026</year>', 2025],
+            'nonadjacent proceedings years even when corroborated by REST' => [$journal, $isbn, '', $doi, false, '9798400722783',
+                '<year media_type="print">2026</year><year media_type="online">2016</year>', 2016],
             'duplicate print years' => [$journal, $isbn, '', $doi, false, '9798400722783',
                 '<year media_type="print">2026</year><year media_type="print">2026</year>'],
         ];
@@ -2162,7 +2164,9 @@ final class DoiTest extends testBaseClass {
             $this->markTestSkipped('uopz is required to stub DOI content negotiation');
         }
         $expanded = $this->make_citation('{{Cite journal}}');
+        $doi = '10.11467/isss2003.7.1_11';
         $response = json_encode([
+            'DOI' => $doi,
             'type' => 'article-journal',
             'title' => '大学におけるWebメールとターミナルサービスの研究',
             'container-title' => 'Society for Standardization Studies',
@@ -2179,7 +2183,7 @@ final class DoiTest extends testBaseClass {
         /** @psalm-suppress UnusedFunctionCall */
         uopz_set_return('bot_curl_exec', $response);
         try {
-            expand_doi_with_dx($expanded, '10.11467/isss2003.7.1_11');
+            expand_doi_with_dx($expanded, $doi);
         } finally {
             /** @psalm-suppress UnusedFunctionCall */
             uopz_unset_return('bot_curl_exec');
