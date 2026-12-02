@@ -23,6 +23,10 @@ function rfc_document_url_identifier(string $url): string|false|null {
         return $parts;
     }
     $path = $parts['path'];
+    if (in_array($parts['host'], ['rfc-editor.org', 'www.rfc-editor.org'], true) &&
+        preg_match('~\A/rfc/rfc([1-9][0-9]{0,5})\.xml\z~i', $path, $match) === 1) {
+        return $match[1];
+    }
     $route = match ($parts['host']) {
         'rfc-editor.org', 'www.rfc-editor.org' => '(?:info|rfc)',
         'datatracker.ietf.org' => 'doc(?:/html)?',

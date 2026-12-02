@@ -59,6 +59,8 @@ final class RfcIdentifiersTest extends testBaseClass {
         return [
             'matching DOI' => ['|doi=10.17487/RFC9110', true],
             'matching URL' => ['|url=https://www.rfc-editor.org/info/rfc9110/', true],
+            'matching XML URL' => ['|doi=10.17487/RFC9110|url=https://www.rfc-editor.org/rfc/rfc9110.xml', true],
+            'conflicting XML URL' => ['|doi=10.17487/RFC9110|url=https://www.rfc-editor.org/rfc/rfc9111.xml', false],
             'conflicting DOI' => ['|doi=10.17487/RFC1950', false],
             'conflicting URL' => ['|url=https://www.rfc-editor.org/info/rfc1950/', false],
             'conflicting fragment' => ['|doi=10.17487/RFC9110|url=https://www.rfc-editor.org/rfc/rfc1950.html#section-1', false],
