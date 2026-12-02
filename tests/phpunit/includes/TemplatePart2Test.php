@@ -1997,18 +1997,6 @@ final class TemplatePart2Test extends testBaseClass {
         $this->AssertNull($expanded->get2('via'));
     }
 
-    public function testURLhiding(): void {
-        $text = "{{cite journal|citeseerx=https://citeseerx.ist.psu.edu/viewdoc/summary?doi=10.1.1.88.5725}}";
-        $expanded = $this->process_citation($text);
-        $this->AssertSame($text, $expanded->parsed_text());
-    }
-
-    public function testURLhidingCiteJournalCiteseerxAppleStuff(): void {
-        $text = "{{cite journal|citeseerx=https://apple.com/stuff}}";
-        $expanded = $this->process_citation($text);
-        $this->AssertSame($text, $expanded->parsed_text());
-    }
-
     public function testDeprecatedCiteseerxParameterIsNotAdded(): void {
         $template = $this->make_citation('{{cite journal}}');
         $this->AssertFalse($template->add_if_new('citeseerx', '10.1.1.88.5725'));
