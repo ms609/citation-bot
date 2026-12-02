@@ -82,20 +82,30 @@ Ordinary ACM books and chapters use book metadata when both records agree on
 their type and DOI. An exact proceedings title can support conversion when
 the ISBN is absent. When both records corroborate a print and electronic
 edition, the bot keeps an existing matching ISBN or leaves the field blank.
-With a matching ISBN, a supplied journal title may be corrected when its final
-word is missing a plural s. Supplied paper titles and book titles must match
-with case and punctuation preserved.
-Conversion and ISBN addition are staged together so an existing identifier or
-link survives. DOI content negotiation compares equivalent URL-encoded
-identifiers and rejects a DOI for another work. Targeted publisher checks
-require their designated metadata sources.
+With a matching ISBN, the bot may append a missing final plural s to an
+ACM proceedings title. The rest of the supplied title, including its markup,
+is preserved. Paper and book titles must match with case and punctuation
+preserved. Conversion and ISBN addition are staged together.
 
-Identifier-only Springer Lecture Notes web citations can recover the chapter
-and book titles when Crossref OpenURL verifies the chapter and REST is unavailable
-or confirms the identity with unusable optional metadata. OpenURL ISBNs must
-be valid and agree with their edition labels. An untyped ISBN that differs from
-the chapter's electronic ISBN needs REST corroboration. A successful REST
-response with no identity evidence blocks recovery.
+Crossref OpenURL and negotiated DOI records must identify the requested DOI
+before the bot imports metadata. Equivalent URL-encoded DOIs are accepted.
+Targeted publisher checks require their designated metadata sources.
+
+Springer Lecture Notes title-only recovery converts eligible web citations
+to book citations and adds the verified chapter and book titles. A matching
+DOI resolver or native chapter URL can move to `|chapter-url=` with its
+access flag. Compatible access dates, language, reference labels and existing
+identifiers are preserved. Limited recovery leaves ISBN, series, publisher,
+publication date, volume and pages unset.
+
+A series identified by either OpenURL or REST is sufficient for title-only
+recovery when the DOI, chapter title, book title and ISBN evidence agree.
+During a REST outage, OpenURL must supply the recognized series and verified
+chapter identity. Conflicting identity evidence or a rejected REST response
+blocks recovery. Full enrichment requires the same recognized series in
+both records. OpenURL ISBNs must be valid and agree with their edition
+labels. An untyped ISBN that differs from the chapter's electronic ISBN
+needs REST corroboration.
 Fully verified Springer conference citations keep `{{cite conference}}`
 and use `|title=` for the paper and `|book-title=` for the proceedings. The
 verification checks legacy full-text chapter links and ISBN-bearing Springer

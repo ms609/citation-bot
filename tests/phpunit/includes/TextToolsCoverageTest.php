@@ -105,7 +105,7 @@ final class TextToolsCoverageTest extends testBaseClass {
         string $citation = '{{cite journal}}'
     ): Template {
         $template = $this->make_citation($citation);
-        process_doi_json($template, '10.1000/date-test', $json);
+        process_doi_json($template, '10.1000/date-test', ['DOI' => '10.1000/date-test'] + $json);
         return $template;
     }
 

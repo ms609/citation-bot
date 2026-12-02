@@ -166,6 +166,17 @@ final class RfcIdentifiersTest extends testBaseClass {
         $this->assertFalse(rfc_citation_identity_agrees($template, '9110', true));
     }
 
+    public function testRfcCitationRejectsUnrelatedDoiLink(): void {
+        $citation = $this->make_citation(
+            '{{cite report|title=HTTP Semantics|doi=10.17487/RFC9110|url=//doi.org:443/10.1000%2Fother}}'
+        );
+        $this->assertFalse(rfc_citation_identity_agrees($citation, '9110'));
+        $citation->set('url', '//www.rfc-editor.org:443/rfc/%72fc9110.pdf');
+        $this->assertTrue(rfc_citation_identity_agrees($citation, '9110'));
+        $citation->set('url', '//www.rfc-editor.org:443/rfc/%72fc1950.pdf');
+        $this->assertFalse(rfc_citation_identity_agrees($citation, '9110'));
+    }
+
     public function testVerifiedIdentifierOnlyRfcDuringPageProcessing(): void {
         $doi = '10.17487/RFC9110';
         $title = 'HTTP Semantics';

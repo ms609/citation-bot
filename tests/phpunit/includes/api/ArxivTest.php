@@ -95,7 +95,7 @@ final class ArxivTest extends testBaseClass {
             'doi_works' => true,
             'doi_active' => true,
             'query_crossref' => new SimpleXMLElement(
-                '<query><article_title>' . $published_title . '</article_title>' .
+                '<query><doi>10.4310/ACTA.2025.v234.n1.a2</doi><article_title>' . $published_title . '</article_title>' .
                 '<journal_title>Acta Mathematica</journal_title><year>2025</year><volume>234</volume></query>'
             ),
             'query_crossref_newapi' => (object) ['title' => [$published_title], 'type' => 'journal-article'],
@@ -116,7 +116,7 @@ final class ArxivTest extends testBaseClass {
             '<id>https://arxiv.org/abs/2206.10675</id><title>' . $paper . '</title>' .
             '<arxiv:doi>' . $doi . '</arxiv:doi></entry></feed>';
         $published = new SimpleXMLElement(
-            '<query><article_title>Orthogonal Dissection into Few Rectangles</article_title>' .
+            '<query><doi>' . $doi . '</doi><article_title>Orthogonal Dissection into Few Rectangles</article_title>' .
             '<journal_title>Discrete &amp; Computational Geometry</journal_title>' .
             '<year>2025</year><volume>73</volume></query>'
         );

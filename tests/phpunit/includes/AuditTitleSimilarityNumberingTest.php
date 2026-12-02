@@ -14,7 +14,7 @@ final class AuditTitleSimilarityNumberingTest extends testBaseClass {
 
     public function testCrossrefRejectsDifferentShortChineseTitle(): void {
         $template = $this->make_citation('{{cite journal|title=肺癌诊疗指南|doi=10.5555/example}}');
-        $record = new SimpleXMLElement('<query><article_title>胃癌诊疗指南</article_title><year>2020</year><first_page>42</first_page></query>');
+        $record = new SimpleXMLElement('<query><doi>10.5555/example</doi><article_title>胃癌诊疗指南</article_title><year>2020</year><first_page>42</first_page></query>');
         $this->assertTrue(uopz_set_return('doi_works', true));
         $this->assertTrue(uopz_set_return('query_crossref', $record));
         $this->assertTrue(uopz_set_return('query_crossref_newapi', (object) []));

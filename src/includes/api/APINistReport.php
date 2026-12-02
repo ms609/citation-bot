@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+const NIST_REBUILD_BIBLIOGRAPHIC_FIELDS = ['date', 'year', 'publication-date', 'volume', 'isbn', 'isbn13'];
 const NIST_REPORT_PUBLISHER = 'National Institute of Standards and Technology';
 
 /** Extract a report identifier without changing the DOI's revision or supplement. */
@@ -16,6 +17,19 @@ function nist_report_designation(string $doi): string {
     return 'NIST ' . mb_strtoupper($matches[1]) . ' ' . $matches[2];
 }
 
+/** NIST's official archive encodes the report and its edition in the PDF filename. */
+function nist_report_url_doi(string $url): string|false|null {
+    $parts = citation_publisher_url($url, ['nvlpubs.nist.gov']);
+    if (!is_array($parts)) {
+        return $parts;
+    }
+    if (preg_match('~/(NIST\.(?:SP|IR|TN|FIPS)\.[^/]+)\.pdf\z~i', $parts['path'], $match) !== 1) {
+        return preg_match('~/(?:NIST\.(?:SP|IR|TN|FIPS)\.)(?:[^/]*)(?:/|\z)~i', $parts['path']) === 1 ? false : null;
+    }
+    $doi = '10.6028/' . $match[1];
+    return nist_report_designation($doi) !== '' ? $doi : false;
+}
+
 /** Only a corroborated Crossref report record may supply a missing report number. */
 function verified_nist_report_number(Template $template, string $doi, SimpleXMLElement $openurl, object $record): string {
     $designation = nist_report_designation($doi);
@@ -25,12 +39,13 @@ function verified_nist_report_number(Template $template, string $doi, SimpleXMLE
     if ($designation === '' ||
         !str_i_same($template->get_without_comments_and_placeholders('doi'), $doi) ||
         ($record->type ?? null) !== 'report' || !is_string($record_doi) || !str_i_same($record_doi, $doi) ||
-        count($openurl->doi) !== 1 || !str_i_same((string) $openurl->doi, $doi) ||
+        !crossref_openurl_doi_agrees($openurl, $doi) ||
         count($openurl->journal_title) > 0 || count($openurl->issue) > 0 ||
         count($openurl->issn) > 0 || count($openurl->eissn) > 0 ||
         property_exists($record, 'article-number') || property_exists($record, 'issue') ||
         (property_exists($record, 'ISSN') && $record->ISSN !== []) ||
         !nist_citation_dates_valid($template) ||
+        !nist_original_citation_evidence_agrees($template, $openurl, $record) ||
         (property_exists($record, 'subtitle') && $record->subtitle !== []) ||
         !$template->blank_other_than_comments(WORK_ALIASES) || !crossref_proceedings_years_agree($template, $openurl, $record) ||
         !is_array($titles) || count($titles) !== 1 || !is_string($titles[0] ?? null) ||
@@ -50,17 +65,8 @@ function verified_nist_report_number(Template $template, string $doi, SimpleXMLE
             return '';
         }
     }
-    foreach (['url', 'conference-url', 'conferenceurl', ...CHAPTER_URL_ALIASES] as $field) {
-        foreach ([$template->get_without_comments_and_placeholders($field), ...$template->cookie_absent_original_values($field)] as $url) {
-            if (preg_match('~\Ahttps?://(?:dx\.)?doi\.org\.?(?::[0-9]+)?/([^?#]+)~i', $url, $parts) === 1 &&
-                !str_i_same(rawurldecode($parts[1]), $doi)) {
-                return '';
-            }
-            if (preg_match('~\Ahttps?://nvlpubs\.nist\.gov/[^?#]*/(NIST\.(?:SP|IR|TN|FIPS)\.[^/?#]+)\.pdf(?:[?#].*)?\z~i', $url, $parts) === 1 &&
-                !str_i_same('10.6028/' . rawurldecode($parts[1]), $doi)) {
-                return '';
-            }
-        }
+    if (!crossref_citation_urls_agree($template, $doi)) {
+        return '';
     }
     // Render the DOI revision in NIST's citation convention when no deposited number is present.
     $designation = safe_preg_replace('~r([1-9][0-9]*)\z~i', ', Rev. $1', $designation);
@@ -100,12 +106,91 @@ function enrich_nist_report(Template $template, string $doi, SimpleXMLElement $o
     if ($number === '') {
         return false;
     }
+    $template->restore_cookie_absent_original_parameters(NIST_REBUILD_BIBLIOGRAPHIC_FIELDS);
     // Supply publisher context for the rebuild after both records and the original publisher agree.
     $added_publisher = $template->cookie_absent_rebuild_pending() && $template->blank('publisher') &&
         $template->add('publisher', NIST_REPORT_PUBLISHER);
     $added_number = $template->wikiname() === 'cite report' && $template->blank('number') &&
         $template->add_if_new('number', $number, 'crossref');
     return $added_publisher || $added_number;
+}
+
+/** Compare publication dates at the strongest precision the deposit supplies for that year. */
+function nist_original_publication_date_agrees(string $value, SimpleXMLElement $openurl, object $rest): bool {
+    if (preg_match('~\A[1-9][0-9]{3}\z~', $value) === 1) {
+        $citation = [(int) $value];
+    } else {
+        $parsed = date_parse($value);
+        if ($parsed['error_count'] !== 0 || $parsed['warning_count'] !== 0 || $parsed['year'] === false ||
+            isset($parsed['relative']) || !nist_calendar_date_valid($value)) {
+            return false;
+        }
+        $citation = [$parsed['year']];
+        if (is_int($parsed['month'])) {
+            $citation[] = $parsed['month'];
+            if (is_int($parsed['day'])) {
+                $citation[] = $parsed['day'];
+            }
+        }
+    }
+    $deposited = [];
+    foreach (['published', 'published-print', 'published-online', 'issued'] as $field) {
+        $date = $rest->{$field} ?? null;
+        if (crossref_proceedings_publication_year($date) === $citation[0]) {
+            /** @var list<int> $parts */
+            $parts = $date->{'date-parts'}[0];
+            $deposited[] = $parts;
+        }
+    }
+    if (in_array($citation[0], crossref_openurl_publication_years($openurl) ?? [], true)) {
+        $deposited[] = [$citation[0]];
+    }
+    $precision = 0;
+    $match = false;
+    foreach ($deposited as $parts) {
+        $shared = min(count($citation), count($parts));
+        if ($shared >= $precision) {
+            $agrees = array_slice($citation, 0, $shared) === array_slice($parts, 0, $shared);
+            $match = $agrees || ($shared === $precision && $match);
+            $precision = $shared;
+        }
+    }
+    return $match;
+}
+
+/** Verify evidence temporarily set aside when removing a cookieAbsent placeholder. */
+function nist_original_citation_evidence_agrees(Template $template, SimpleXMLElement $openurl, object $rest): bool {
+    $dates = [...$template->cookie_absent_original_values('date'), ...$template->cookie_absent_original_values('year'),
+        ...$template->cookie_absent_original_values('publication-date')];
+    if (count($dates) > 1 || (isset($dates[0]) && !nist_original_publication_date_agrees($dates[0], $openurl, $rest))) {
+        return false;
+    }
+    foreach (['isbn', 'isbn13'] as $field) {
+        foreach ($template->cookie_absent_original_values($field) as $value) {
+            $cited = crossref_proceedings_isbn_key($value);
+            if (!crossref_proceedings_isbn_allowed($value) || count($openurl->isbn) !== 1 ||
+                !crossref_proceedings_isbn_allowed((string) $openurl->isbn) ||
+                $cited !== crossref_proceedings_isbn_key((string) $openurl->isbn) ||
+                !crossref_proceedings_isbn_evidence_agrees($value, $rest)) {
+                return false;
+            }
+        }
+    }
+    foreach ($template->cookie_absent_original_values('volume') as $value) {
+        $xml_volume = mb_trim((string) $openurl->volume);
+        $rest_volume = doi_json_scalar($rest->volume ?? null);
+        if (count($openurl->volume) !== 1 || $value !== $xml_volume || ($rest_volume !== null && $value !== $rest_volume)) {
+            return false;
+        }
+    }
+    foreach ([...WORK_ALIASES, ...CHAPTER_ALIASES_AND_SCRIPT, 'book-title', 'series', 'edition', 'issn', 'eissn',
+        'issue', 'article-number', 'id',
+        'CITATION_BOT_PLACEHOLDER_date', 'CITATION_BOT_PLACEHOLDER_year'] as $field) {
+        if ($template->cookie_absent_original_values($field) !== []) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /** Reject malformed numeric calendar dates without reinterpreting textual citation dates. */

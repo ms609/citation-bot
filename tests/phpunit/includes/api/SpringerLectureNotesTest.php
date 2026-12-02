@@ -37,7 +37,7 @@ final class SpringerLectureNotesTest extends testBaseClass {
         $template = $this->make_citation('{{cite book|chapter=' . $title . '|title=' . $book . '|doi=' . $doi . $extra . '}}');
         $xml = new SimpleXMLElement('<query><doi>' . $doi . '</doi><article_title>' . $title . '</article_title><volume_title>' . $book .
             '</volume_title><series_title>' . $series . '</series_title></query>');
-        $rest = (object) array_replace(['DOI' => $doi, 'type' => 'book-chapter', 'title' => [$title], 'container-title' => [$book]], $overrides);
+        $rest = (object) array_replace(['DOI' => $doi, 'type' => 'book-chapter', 'title' => [$title], 'container-title' => [$book, $series]], $overrides);
         $before = $template->parsed_text();
         $this->assertSame($expected, enrich_springer_lecture_notes($template, $doi, $xml, $rest));
         if ($expected) {
@@ -136,7 +136,7 @@ final class SpringerLectureNotesTest extends testBaseClass {
         $series = 'Lecture Notes in Artificial Intelligence';
         $xml = new SimpleXMLElement('<query><doi>' . $doi . '</doi><article_title>' . $paper . '</article_title><volume_title>' .
             $book . '</volume_title><series_title>' . $series . '</series_title></query>');
-        $rest = (object) ['DOI' => $doi, 'type' => 'book-chapter', 'title' => [$paper], 'container-title' => [$book]];
+        $rest = (object) ['DOI' => $doi, 'type' => 'book-chapter', 'title' => [$paper], 'container-title' => [$book, $series]];
         $template = $this->make_citation('{{cite book|chapter=' . $paper . '|title=' . $book . '|doi=' . $doi . '|series=' . $series . '}}');
         $this->assertSame($series, verified_springer_lecture_notes_series($template, $doi, $xml, $rest));
         $this->assertFalse(enrich_springer_lecture_notes($template, $doi, $xml, $rest));
@@ -151,7 +151,7 @@ final class SpringerLectureNotesTest extends testBaseClass {
         $series = 'Lecture Notes in Artificial Intelligence';
         $xml = new SimpleXMLElement('<query><doi>' . $doi . '</doi><article_title>' . $paper . '</article_title><volume_title>' .
             $book . '</volume_title><series_title>' . $series . '</series_title><isbn>9783540372585</isbn></query>');
-        $rest = (object) ['DOI' => $doi, 'type' => 'book-chapter', 'title' => [$paper], 'container-title' => [$book],
+        $rest = (object) ['DOI' => $doi, 'type' => 'book-chapter', 'title' => [$paper], 'container-title' => [$book, $series],
             'ISBN' => ['9783540372585']];
         $template = $this->make_citation('{{cite book|chapter=' . $paper . '|title=' . $book . '|doi=' . $doi . '|isbn=9783540372580}}');
         $this->assertTrue(enrich_springer_lecture_notes($template, $doi, $xml, $rest));
@@ -185,7 +185,7 @@ final class SpringerLectureNotesTest extends testBaseClass {
         $xml = new SimpleXMLElement('<query><doi>' . $doi . '</doi><article_title>' . $paper . '</article_title><volume_title>' .
             $book . '</volume_title><series_title>' . $series . '</series_title>' .
             ($xmlIsbn === '' ? '' : '<isbn>' . $xmlIsbn . '</isbn>') . '</query>');
-        $rest = (object) ['DOI' => $doi, 'type' => 'book-chapter', 'title' => [$paper], 'container-title' => [$book], 'ISBN' => $isbns];
+        $rest = (object) ['DOI' => $doi, 'type' => 'book-chapter', 'title' => [$paper], 'container-title' => [$book, $series], 'ISBN' => $isbns];
         $before = $template->parsed_text();
         $originalIsbn = $template->get('isbn');
         $this->assertSame($expected ? '978-3-540-37258-5' : '', springer_lecture_notes_checksum_repair($template, $doi, $xml, $rest));

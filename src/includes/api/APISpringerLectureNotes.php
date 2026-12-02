@@ -36,19 +36,60 @@ function springer_lecture_notes_candidate(string $doi, SimpleXMLElement $openurl
     return false;
 }
 
-/** Require scalar chapter and series identity for both Springer import paths. */
+/** Require scalar DOI, chapter and book identity for both Springer import paths. */
 function springer_openurl_identity_agrees(string $doi, SimpleXMLElement $openurl, bool $allow_inline_formatting = false): bool {
     if (isset($openurl->journal_title) || isset($openurl->issue)) {
         return false;
     }
-    foreach ([$openurl->doi, $openurl->series_title, $openurl->article_title, $openurl->volume_title] as $field) {
+    foreach ([$openurl->article_title, $openurl->volume_title] as $field) {
         if (!$field instanceof SimpleXMLElement || count($field) !== 1 || $field->xpath('./*') !== []) {
             return false;
         }
     }
-    return str_i_same((string) $openurl->doi, $doi) &&
+    return crossref_openurl_doi_agrees($openurl, $doi) &&
         springer_lecture_notes_title_valid((string) $openurl->article_title, $allow_inline_formatting) &&
         springer_lecture_notes_title_valid((string) $openurl->volume_title, $allow_inline_formatting);
+}
+
+/** Return the OpenURL series, an empty string for absence, or false for ambiguous or unrecognized data. */
+function springer_openurl_series(SimpleXMLElement $openurl): string|false {
+    $field = $openurl->series_title;
+    if (count($field) === 0) {
+        return '';
+    }
+    if (count($field) !== 1 || $field->xpath('./*') !== []) {
+        return false;
+    }
+    $series = springer_lecture_notes_series((string) $field);
+    return $series === '' ? false : $series;
+}
+
+/** A REST record may corroborate a single series as well as the book title. */
+function springer_rest_series(mixed $containers): string|false {
+    if (!is_array($containers) || !array_is_list($containers)) {
+        return false;
+    }
+    $series = '';
+    foreach ($containers as $container) {
+        if (!is_string($container)) {
+            return false;
+        }
+        $name = springer_lecture_notes_series($container);
+        if ($name === '') {
+            continue;
+        }
+        if ($series !== '') {
+            return false;
+        }
+        $series = $name;
+    }
+    return $series;
+}
+
+/** Check whether the link identifies the chapter itself, rather than its book or an unrelated site. */
+function springer_chapter_link_agrees(string $url, string $doi): bool {
+    $link = citation_link_doi($url) ?? springer_chapter_url_doi($url);
+    return is_string($link) && str_i_same($link, $doi);
 }
 
 /**
@@ -64,7 +105,14 @@ function recover_springer_lecture_notes_book(Template $template, string $doi, Si
         report_info('Springer chapter recovery declined: OpenURL identity or record type is incomplete or ambiguous.');
         return false;
     }
-    $series = springer_lecture_notes_series((string) $openurl->series_title);
+    $openurl_series = springer_openurl_series($openurl);
+    $rest_missing = get_object_vars($rest) === [];
+    $rest_series = $rest_missing ? '' : springer_rest_series($rest->{'container-title'} ?? null);
+    if ($openurl_series === false || $rest_series === false ||
+        ($openurl_series !== '' && $rest_series !== '' && $openurl_series !== $rest_series)) {
+        return false;
+    }
+    $series = $openurl_series !== '' ? $openurl_series : $rest_series;
     $paper = (string) $openurl->article_title;
     $book = (string) $openurl->volume_title;
     if ($series === '' || str_equivalent($paper, $book)) {
@@ -80,7 +128,6 @@ function recover_springer_lecture_notes_book(Template $template, string $doi, Si
     // query_crossref_newapi() returns an empty object when no usable REST record
     // is available. Do not treat an incomplete or contradictory nonempty record
     // as an outage. OpenURL alone can establish the basic book/chapter identity.
-    $rest_missing = get_object_vars($rest) === [];
     if (!$rest_missing) {
         $record_doi = $rest->DOI ?? null;
         $papers = $rest->title ?? null;
@@ -187,6 +234,7 @@ function springer_typed_isbn_identity_agrees(string $electronic, object $rest, a
         return false;
     }
     $print = crossref_proceedings_isbn_key($openurl_isbns['print'] ?? '');
+    $rest_print = [];
     foreach ($typed as $entry) {
         if (!is_object($entry) || !is_string($entry->type ?? null) || !is_string($entry->value ?? null) ||
             !crossref_proceedings_isbn_allowed($entry->value)) {
@@ -197,11 +245,14 @@ function springer_typed_isbn_identity_agrees(string $electronic, object $rest, a
         if (!in_array($type, ['print', 'electronic'], true) ||
             (property_exists($rest, 'ISBN') && !in_array($key, $rest_keys, true)) ||
             ($type === 'electronic' && $key !== $electronic) ||
-            ($type === 'print' && ($key === $electronic || ($print !== '' && $key !== $print)))) {
+            ($type === 'print' && $key === $electronic)) {
             return false;
         }
+        if ($type === 'print') {
+            $rest_print[] = $key;
+        }
     }
-    return true;
+    return $print === '' || $rest_print === [] || in_array($print, $rest_print, true);
 }
 
 /** Limited recovery accepts plain titles. Full verification can also retain simple inline formatting. */
@@ -254,7 +305,10 @@ function verified_springer_lecture_notes_series(Template $template, string $doi,
         (property_exists($rest, 'issue') || property_exists($rest, 'article-number'))) {
         return '';
     }
-    $series = springer_lecture_notes_series((string) $openurl->series_title);
+    $series = springer_openurl_series($openurl);
+    if (!is_string($series) || $series === '' || springer_rest_series($rest->{'container-title'} ?? null) !== $series) {
+        return '';
+    }
     $existing = $template->get_without_comments_and_placeholders('series');
     if (($existing !== '' && springer_lecture_notes_series($existing) !== $series) ||
         ($existing === '' && !$template->blank('series'))) {
@@ -270,7 +324,7 @@ function verified_springer_lecture_notes_series(Template $template, string $doi,
     }
     $papers = $rest->title ?? null;
     $volume = springer_lecture_notes_container_title($rest->{'container-title'} ?? null, $series, (string) $openurl->volume_title);
-    if ($series === '' || !is_array($papers) || count($papers) !== 1 || !is_string($papers[0] ?? null) ||
+    if (!is_array($papers) || count($papers) !== 1 || !is_string($papers[0] ?? null) ||
         $volume === '' || !crossref_proceedings_title_valid($papers[0]) ||
         str_equivalent($papers[0], $volume) ||
         !crossref_proceedings_titles_match($papers[0], (string) $openurl->article_title) ||
@@ -387,7 +441,7 @@ function springer_lecture_notes_isbn_agrees(Template $template, string $doi, Sim
         }
         $xml_keys[] = $key;
     }
-    $volume_keys = [$doi_key, ...$xml_keys, ...$rest_keys];
+    $volume_keys = [$doi_key, ...$xml_keys];
     if (!springer_book_links_agree($template, $volume_keys)) {
         return false;
     }
@@ -396,7 +450,7 @@ function springer_lecture_notes_isbn_agrees(Template $template, string $doi, Sim
         return $template->blank_other_than_comments('isbn');
     }
     return (crossref_proceedings_isbn_allowed($cited_isbn) &&
-        in_array(crossref_proceedings_isbn_key($cited_isbn), $volume_keys, true)) ||
+        in_array(crossref_proceedings_isbn_key($cited_isbn), [...$volume_keys, ...$rest_keys], true)) ||
         springer_lecture_notes_checksum_repair($template, $doi, $openurl, $rest) !== '';
 }
 
@@ -405,10 +459,16 @@ function springer_lecture_notes_isbn_agrees(Template $template, string $doi, Sim
  * @param string[] $volume_keys
  */
 function springer_book_links_agree(Template $template, array $volume_keys): bool {
-    foreach (['url', 'conference-url', 'conferenceurl', ...CHAPTER_URL_ALIASES] as $field) {
-        $url = $template->get_without_comments_and_placeholders($field);
-        if (preg_match('~\A(?:https?:)?//(?:link|rd)\.springer\.com\.?(?::[0-9]+)?/book/(?:10\.1007(?:/|%2f))?([0-9x%-]+)/?(?:[?#]|\z)~i',
-            $url, $parts) === 1 && !in_array(crossref_proceedings_isbn_key(rawurldecode($parts[1])), $volume_keys, true)) {
+    foreach (crossref_citation_identity_urls($template) as $url) {
+        $parts = citation_publisher_url($url, ['link.springer.com', 'rd.springer.com', 'link.springernature.com']);
+        if ($parts === false) {
+            return false;
+        }
+        if ($parts === null || preg_match('~\A/book(?:/|\z)~i', $parts['path']) !== 1) {
+            continue;
+        }
+        if (preg_match('~\A/book/(?:10\.1007/)?([0-9x-]+)/?\z~i', $parts['path'], $match) !== 1 ||
+            !in_array(crossref_proceedings_isbn_key($match[1]), $volume_keys, true)) {
             return false;
         }
     }

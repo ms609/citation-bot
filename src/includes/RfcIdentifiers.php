@@ -7,15 +7,32 @@ function rfc_number_from_doi(string $doi): string {
 }
 
 function rfc_number_from_url(string $url): string {
-    // A DOI resolver URL is also an identity assertion, including with a fragment or query.
-    if (preg_match('~\Ahttps?://(?:dx\.)?doi\.org\.?(?::[0-9]+)?/([^?#\s]+)(?:[?#][^\s]*)?\z~i', $url, $matches) === 1) {
-        return rfc_number_from_doi(rawurldecode($matches[1]));
+    $doi = citation_link_doi($url);
+    if (is_string($doi)) {
+        return rfc_number_from_doi($doi);
     }
-    // Exact official document paths only; fragments and queries are retained, not used for identity.
-    if (preg_match('~\Ahttps?://(?:www\.)?rfc-editor\.org\.?(?::[0-9]+)?/(?:info/rfc([1-9][0-9]{0,5})/?|rfc/rfc([1-9][0-9]{0,5})(?:\.(?:html|txt|pdf))?/?)(?:[?#][^\s]*)?\z~i', $url, $matches) === 1) {
-        return $matches[1] !== '' ? $matches[1] : $matches[2];
+    $number = rfc_document_url_identifier($url);
+    return is_string($number) ? $number : '';
+}
+
+/** Extract an RFC number from the official publication routes. */
+function rfc_document_url_identifier(string $url): string|false|null {
+    $parts = citation_publisher_url($url, ['rfc-editor.org', 'www.rfc-editor.org', 'datatracker.ietf.org',
+        'tools.ietf.org', 'ietf.org', 'www.ietf.org']);
+    if (!is_array($parts)) {
+        return $parts;
     }
-    return preg_match('~\Ahttps?://(?:datatracker\.ietf\.org\.?(?::[0-9]+)?/doc(?:/html)?|tools\.ietf\.org\.?(?::[0-9]+)?/html|(?:www\.)?ietf\.org\.?(?::[0-9]+)?/(?:rfc|ietf-ftp/rfc))/rfc([1-9][0-9]{0,5})(?:\.(?:html|txt|pdf))?/?(?:[?#][^\s]*)?\z~i', $url, $matches) === 1 ? $matches[1] : '';
+    $path = $parts['path'];
+    $route = match ($parts['host']) {
+        'rfc-editor.org', 'www.rfc-editor.org' => '(?:info|rfc)',
+        'datatracker.ietf.org' => 'doc(?:/html)?',
+        'tools.ietf.org' => 'html',
+        default => '(?:rfc|ietf-ftp/rfc)',
+    };
+    if (preg_match('~\A/' . $route . '/rfc([1-9][0-9]{0,5})(?:\.(?:html|txt|pdf))?/?\z~i', $path, $match) === 1) {
+        return $match[1];
+    }
+    return preg_match('~\A/' . $route . '/rfc~i', $path) === 1 ? false : null;
 }
 
 /** Add a verified RFC identifier only when it does not conflict with an existing identifier. */
@@ -51,12 +68,15 @@ function rfc_citation_identity_agrees(Template $template, string $number, bool $
         return false;
     }
     $matched = $existing_rfc || rfc_number_from_doi($doi) === $number;
-    foreach (['url', 'conference-url', 'conferenceurl', ...CHAPTER_URL_ALIASES] as $field) {
-        $url_number = rfc_number_from_url($template->get_without_comments_and_placeholders($field));
-        if ($url_number !== '' && $url_number !== $number) {
+    if (!crossref_citation_urls_agree($template, '10.17487/RFC' . $number)) {
+        return false;
+    }
+    foreach (crossref_citation_identity_urls($template) as $url) {
+        $url_number = rfc_document_url_identifier($url);
+        if ($url_number === false || ($url_number !== null && $url_number !== $number)) {
             return false;
         }
-        $matched = $matched || $url_number === $number;
+        $matched = $matched || $url_number === $number || rfc_number_from_url($url) === $number;
     }
     return $matched;
 }
@@ -70,7 +90,7 @@ function rfc_crossref_identity_agrees(Template $template, string $doi, SimpleXML
         count($xml->issn) > 0 || count($xml->issue) > 0 || property_exists($rest, 'article-number') ||
         property_exists($rest, 'issue') || (property_exists($rest, 'ISSN') && $rest->ISSN !== []) ||
         !is_string($record_doi) || !str_i_same($record_doi, $doi) ||
-        count($xml->doi) !== 1 || !str_i_same((string) $xml->doi, $doi) ||
+        !crossref_openurl_doi_agrees($xml, $doi) ||
         !is_array($titles) || count($titles) !== 1 || !is_string($titles[0] ?? null) ||
         !crossref_proceedings_titles_match($titles[0], crossref_openurl_report_title($xml))) {
         return false;

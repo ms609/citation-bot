@@ -136,7 +136,7 @@ final class SpringerChapterRecoveryTest extends testBaseClass {
             'existing chapter' => [null, '', '|chapter=Other Chapter', false],
             'existing date' => [null, '', '|year=2008', false],
             'existing series' => [null, '', '|series=' . self::SERIES, false],
-            'existing ref' => [null, '', '|ref=none', false],
+            'existing ref' => [null, '', '|ref=none', true],
             'existing website' => [null, '', '|website=Other', false],
             'existing archive URL' => [null, '', '|archive-url=https://example.test/archive', false],
         ];
@@ -202,8 +202,95 @@ final class SpringerChapterRecoveryTest extends testBaseClass {
             'generic citation template' => ['citation|doi=' . self::DOI],
             'unknown field' => ['cite web|doi=' . self::DOI . '|custom=keep'],
             'protected title' => ['cite web|doi=' . self::DOI . '|title=((Existing Title))'],
-            'blank supplied title' => ['cite web|doi=' . self::DOI . '|title='],
         ];
+    }
+
+    #[DataProvider('safeWebParameterCases')]
+    public function testRecoveryPreservesPermittedWebParameters(string $url, string $access_field): void {
+        $xml = new SimpleXMLElement('<query><doi>' . self::DOI . '</doi><article_title>' . self::PAPER .
+            '</article_title><volume_title>' . self::BOOK . '</volume_title><series_title>' . self::SERIES . '</series_title></query>');
+        $citation = $this->make_citation(
+            '{{cite web|doi=' . self::DOI . '|title=|url=' . $url . '|url-access=subscription|' . $access_field .
+            '=2026-12-01|language=English|ref=none}}'
+        );
+        $this->assertTrue(recover_springer_lecture_notes_book($citation, self::DOI, $xml, new stdClass()));
+        $this->assertSame('cite book', $citation->wikiname());
+        $this->assertSame(self::BOOK, $citation->get('title'));
+        $this->assertSame(self::PAPER, $citation->get('chapter'));
+        $this->assertSame($url, $citation->get('chapter-url'));
+        $this->assertSame('subscription', $citation->get('chapter-url-access'));
+        $this->assertSame('2026-12-01', $citation->get($access_field));
+        $this->assertSame('English', $citation->get('language'));
+        $this->assertSame('none', $citation->get('ref'));
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function safeWebParameterCases(): array {
+        return [
+            'DOI resolver and hyphenated access date' => ['https://doi.org/' . self::DOI . '?source=example', 'access-date'],
+            'Springer chapter and legacy access date alias' => ['https://link.springer.com/chapter/' . self::DOI, 'accessdate'],
+        ];
+    }
+
+    public function testChapterLinkAndAccessDateSurvivePageProcessing(): void {
+        $url = 'https://link.springer.com/chapter/' . self::DOI;
+        $xml = new SimpleXMLElement('<query><doi>' . self::DOI . '</doi><article_title>' . self::PAPER .
+            '</article_title><volume_title>' . self::BOOK . '</volume_title><series_title>' . self::SERIES . '</series_title></query>');
+        $this->with_function_stubs([
+            'doi_works' => true, 'doi_active' => true, 'bot_curl_exec' => '', 'curl_exec' => false, 'sleep' => 0,
+            'query_crossref' => $xml, 'query_crossref_newapi' => new stdClass(),
+        ], function () use ($url): void {
+            $citation = $this->process_citation('{{cite web|doi=' . self::DOI . '|url=' . $url . '|access-date=2026-12-01}}');
+            $this->assertSame('cite book', $citation->wikiname());
+            $this->assertSame($url, $citation->get('chapter-url'));
+            $this->assertSame('2026-12-01', $citation->get('access-date'));
+            $output = $citation->parsed_text();
+            $this->assertSame($output, $this->process_citation($output)->parsed_text());
+        });
+    }
+
+    public function testAbsentOrUnrecognizedOpenUrlSeries(): void {
+        $base = '<query><doi>' . self::DOI . '</doi><article_title>' . self::PAPER .
+            '</article_title><volume_title>' . self::BOOK . '</volume_title>';
+        $rest = (object) ['DOI' => self::DOI, 'type' => 'book-chapter', 'title' => [self::PAPER],
+            'container-title' => [self::BOOK, self::SERIES]];
+        $citation = $this->make_citation('{{cite web|doi=' . self::DOI . '}}');
+        $before = $citation->parsed_text();
+        $unrecognized = new SimpleXMLElement($base . '<series_title>Different series</series_title></query>');
+        $absent = new SimpleXMLElement($base . '</query>');
+        $this->assertFalse(recover_springer_lecture_notes_book($citation, self::DOI, $unrecognized, $rest));
+        $this->assertFalse(springer_lecture_notes_candidate(self::DOI, $absent, new stdClass()));
+        $this->assertFalse(recover_springer_lecture_notes_book($citation, self::DOI, $absent, new stdClass()));
+        $this->assertSame($before, $citation->parsed_text());
+    }
+
+    public function testAmbiguousPrintIsbnsDoNotCorroborateBookLink(): void {
+        $doi = self::DOI;
+        $xml = new SimpleXMLElement('<query><doi>' . $doi . '</doi><isbn type="electronic">9783540786467</isbn></query>');
+        $rest = (object) ['ISBN' => ['9783540786467', '9783540786450', '9780262033848'], 'isbn-type' => [
+            (object) ['type' => 'electronic', 'value' => '9783540786467'],
+            (object) ['type' => 'print', 'value' => '9783540786450'],
+            (object) ['type' => 'print', 'value' => '9780262033848'],
+        ]];
+        $citation = $this->make_citation('{{cite book|doi=' . $doi . '}}');
+        $this->assertTrue(springer_lecture_notes_isbn_agrees($citation, $doi, $xml, $rest));
+        $citation->set('url', '//link.springernature.com:443/%62ook/10.1007%2F9783540786450');
+        $this->assertFalse(springer_lecture_notes_isbn_agrees($citation, $doi, $xml, $rest));
+        $citation->set('url', 'https://link.springer.com/book/10.1007/978-3-540-78646-7');
+        $this->assertTrue(springer_lecture_notes_isbn_agrees($citation, $doi, $xml, $rest));
+    }
+
+    public function testJournalConversionRollsBackWhenBookTitleCannotBeAdded(): void {
+        $citation = $this->make_citation('{{cite journal|title=' . self::PAPER . '|doi=' . self::DOI .
+            '|url=https://link.springer.com/chapter/' . self::DOI . '|language=English}}');
+        $before = $citation->parsed_text();
+        $this->assertFalse($citation->convert_verified_springer_journal_atomically(self::PAPER, '[No title found]'));
+        $this->assertSame($before, $citation->parsed_text());
+        $this->assertTrue($citation->convert_verified_springer_journal_atomically(self::PAPER, self::BOOK));
+        $this->assertSame(self::PAPER, $citation->get('chapter'));
+        $this->assertSame(self::BOOK, $citation->get('title'));
+        $this->assertSame('English', $citation->get('language'));
+        $this->assertSame('https://link.springer.com/chapter/' . self::DOI, $citation->get('chapter-url'));
     }
 
     #[DataProvider('unsafeCitationCases')]
@@ -343,7 +430,11 @@ final class SpringerChapterRecoveryTest extends testBaseClass {
                 json_encode(['status' => 'ok', 'message' => $identity], JSON_THROW_ON_ERROR), 200, true,
             ],
             'REST series with missing OpenURL series' => [
-                json_encode(['status' => 'ok', 'message' => $identity], JSON_THROW_ON_ERROR), 200, false, true, false,
+                json_encode(['status' => 'ok', 'message' => $identity], JSON_THROW_ON_ERROR), 200, true, true, false,
+            ],
+            'OpenURL series with missing REST series' => [
+                json_encode(['status' => 'ok', 'message' => array_replace($identity, ['container-title' => [self::BOOK]])], JSON_THROW_ON_ERROR),
+                200, true,
             ],
             'REST series and conflicting paper with missing OpenURL series' => [
                 json_encode(['status' => 'ok', 'message' => array_replace($identity, ['title' => ['An Unrelated Paper']])], JSON_THROW_ON_ERROR),

@@ -304,7 +304,8 @@ final class DoiTest extends testBaseClass {
     public function testAcmProceedingsClassificationDuringPageProcessing(
         string $journal, string $isbn, string $extra, string $rest_doi, bool $convert,
         string $crossref_isbn = '9798400722783',
-        string $years = '<year media_type="print">2026</year><year media_type="online">2026</year>'
+        string $years = '<year media_type="print">2026</year><year media_type="online">2026</year>',
+        ?int $online_year = null
     ): void {
         $doi = '10.1145/3772318.3790723';
         $paper_title = 'Y-zipper: 3D Printing Flexible–Rigid Transition Mechanism for Rapid and Reversible Assembly';
@@ -333,6 +334,7 @@ final class DoiTest extends testBaseClass {
                 'container-title' => [$volume_title],
                 'issued' => (object) ['date-parts' => [[2026, 4, 13]]],
                 'page' => '1-17',
+                ...($online_year === null ? [] : ['published-online' => (object) ['date-parts' => [[$online_year]]]]),
             ],
         ], function () use ($citation, $convert, $paper_title, $volume_title, $journal, $doi): void {
             $template = $this->process_citation($citation);
@@ -354,7 +356,7 @@ final class DoiTest extends testBaseClass {
         });
     }
 
-    /** @return array<string, array{string, string, string, string, bool, 5?: string, 6?: string}> */
+    /** @return array<string, array{string, string, string, string, bool, 5?: string, 6?: string, 7?: int}> */
     public static function acmProceedingsCitationCases(): array {
         $doi = '10.1145/3772318.3790723';
         $journal = 'Proceedings of the 2026 CHI Conference on Human Factors in Computing System';
@@ -371,9 +373,30 @@ final class DoiTest extends testBaseClass {
                 '<year media_type="online">2026</year><year media_type="print">2026</year>'],
             'online and print years disagree' => [$journal, $isbn, '', $doi, false, '9798400722783',
                 '<year media_type="online">2025</year><year media_type="print">2026</year>'],
+            'adjacent print and online years corroborated by REST' => [$journal, $isbn, '', $doi, true, '9798400722783',
+                '<year media_type="online">2025</year><year media_type="print">2026</year>', 2025],
             'duplicate print years' => [$journal, $isbn, '', $doi, false, '9798400722783',
                 '<year media_type="print">2026</year><year media_type="print">2026</year>'],
         ];
+    }
+
+    public function testAcmPluralCorrectionPreservesSuppliedMarkup(): void {
+        $paper = 'A Conference Paper';
+        $singular = 'Proceedings of the Research &amp; Design System';
+        $plural = 'Proceedings of the Research & Design Systems';
+        $isbn = '979-8-4007-2278-3';
+        $citation = $this->make_citation('{{cite journal|title=' . $paper . '|journal=' . $singular .
+            '|doi=10.1145/3772318.3790723|isbn=' . $isbn . '}}');
+        $original = $citation->parsed_text();
+        $this->assertFalse($citation->convert_verified_acm_proceedings_atomically(
+            $paper, 'Proceedings of the Research & Engineering Systems', $isbn
+        ));
+        $this->assertSame($original, $citation->parsed_text());
+        $this->assertFalse($citation->convert_verified_acm_proceedings_atomically($paper, $plural, ''));
+        $this->assertSame($original, $citation->parsed_text());
+        $this->assertTrue($citation->convert_verified_acm_proceedings_atomically($paper, $plural, $isbn));
+        $this->assertSame($singular . 's', $citation->get3('title'));
+        $this->assertSame($paper, $citation->get3('chapter'));
     }
 
     /** @param array<string, mixed> $restOverrides */
@@ -737,6 +760,16 @@ final class DoiTest extends testBaseClass {
             ],
             'other ACM full text' => ['cite journal', '|url=https://dl.acm.org/doi/full/10.1145/3772318.3790724', '', []],
             'other ACM legacy DOI' => ['cite journal', '|url=https://dl.acm.org/citation.cfm?doi=10.1145/3772318.3790724', '', []],
+            'other ACM article id' => ['cite journal', '|url=https://dl.acm.org/citation.cfm?id=3790724', '', []],
+            'conflicting legacy id and DOI' => [
+                'cite journal', '|url=//portal.acm.org:443/%63itation.cfm?%69d=3790724&amp;doi=10.1145%2F3772318.3790723', '', [],
+            ],
+            'duplicate matching ACM article id' => [
+                'cite journal', '|url=https://dl.acm.org/citation.cfm?id=3790723&amp;id=3790723', '', [],
+            ],
+            'array-style ACM article id' => [
+                'cite journal', '|url=https://dl.acm.org/citation.cfm?id%5B%5D=3790723', '', [],
+            ],
             'conflicting duplicate ACM legacy DOI' => [
                 'cite journal', '|url=https://dl.acm.org/citation.cfm?doi=10.1145%2F3772318.3790723&amp;doi=10.1145%2F3772318.3790724', '', [],
             ],
@@ -750,6 +783,13 @@ final class DoiTest extends testBaseClass {
         $url = 'https://dl.acm.org/citation.cfm?preflayout=flat&amp;doi=10.1145%2F3772318.3790723';
         $template = $this->make_citation('{{cite journal|doi=' . $doi . '|url=' . $url . '}}');
         $this->assertTrue(crossref_citation_urls_agree($template, $doi));
+    }
+
+    public function testAcmLegacyArticleIdentifierNeedsAKnownDoiShape(): void {
+        $url = '//portal.acm.org:443/%63itation.cfm?%69d=%33%37%39%30%37%32%33&amp;preflayout=flat';
+        $this->assertTrue(acm_citation_url_agrees($url, '10.1145/3772318.3790723'));
+        $this->assertFalse(acm_citation_url_agrees($url, '10.1145/custom.3790723'));
+        $this->assertFalse(acm_citation_url_agrees($url, '10.1145/3790723'));
     }
 
     public function testCrossRefNewApiParserRejectsNonStringProceedingsTitles(): void {
@@ -1345,7 +1385,7 @@ final class DoiTest extends testBaseClass {
     public function testCrossrefContributorDecodesHtmlEntitiesBeforeNameFormatting(): void {
         $template = $this->make_citation('{{cite journal|title=Example|doi=10.5555/example}}');
         $record = new SimpleXMLElement(
-            '<query><article_title>Example</article_title><journal_title>Example Journal</journal_title>' .
+            '<query><doi>' . '10.5555/example' . '</doi><article_title>Example</article_title><journal_title>Example Journal</journal_title>' .
             '<contributors><contributor contributor_role="author"><surname>M&amp;amp;uuml;ller</surname>' .
             '<given_name>Fran&amp;amp;ccedil;ois</given_name></contributor>' .
             '<contributor contributor_role="author"><surname>Smith&amp;#60;ref&amp;#62;Test&amp;#60;/ref&amp;#62;</surname>' .
@@ -1397,7 +1437,7 @@ final class DoiTest extends testBaseClass {
 
         $doi = '10.7155/jgaa.00318';
         $record = new SimpleXMLElement(
-            '<query><article_title>Superpatterns and Universal Point Sets</article_title>' .
+            '<query><doi>' . $doi . '</doi><article_title>Superpatterns and Universal Point Sets</article_title>' .
             '<journal_title>Journal of Graph Algorithms and Applications</journal_title>' .
             '<year>2014</year><volume>18</volume><issue>2</issue>' .
             '<first_page>177</first_page><last_page>209</last_page></query>'
@@ -1444,6 +1484,7 @@ final class DoiTest extends testBaseClass {
         );
         $original = $citation->parsed_text();
         process_doi_json($citation, $doi, [
+            'DOI' => $doi,
             'type' => 'article-journal',
             'title' => 'Superpatterns and Universal Point Sets',
             'container-title' => 'Journal of Graph Algorithms and Applications',
@@ -1482,6 +1523,7 @@ final class DoiTest extends testBaseClass {
                 '{{cite book|chapter=Example paper|title=Proceedings of the Example Symposium|doi=' . $doi . '}}'
             );
             process_doi_json($citation, $doi, [
+                'DOI' => $doi,
                 'type' => $type,
                 'container-title' => 'Proceedings of the Example Symposium',
                 'pages' => '1-12',
@@ -1704,6 +1746,7 @@ final class DoiTest extends testBaseClass {
     public function testProcessDoiJsonIgnoresMalformedNestedValues(): void {
         $template = $this->make_citation('{{cite journal}}');
         process_doi_json($template, '10.1000/test', [
+            'DOI' => '10.1000/test',
             'issued' => (object) ['date-parts' => [[2026]]],
             'ISBN' => (object) ['unexpected' => true],
             'issn' => (object) ['unexpected' => true],
@@ -1734,7 +1777,7 @@ final class DoiTest extends testBaseClass {
             throw new LogicException('Unexpected network request while applying DOI JSON metadata');
         }, true));
         try {
-            process_doi_json($template, '10.1000/offline-metadata', $json);
+            process_doi_json($template, '10.1000/offline-metadata', ['DOI' => '10.1000/offline-metadata'] + $json);
             $this->assertCount(0, $requests);
         } finally {
             $this->assertTrue(uopz_unset_return('curl_exec'));
@@ -2274,7 +2317,7 @@ final class DoiTest extends testBaseClass {
             $this->markTestSkipped('uopz is required to stub Crossref');
         }
         $record = new SimpleXMLElement(
-            '<query><article_title>Fixture paper</article_title><volume>6505</volume><year>2007</year></query>'
+            '<query><doi>' . '10.1117/12.703370' . '</doi><article_title>Fixture paper</article_title><volume>6505</volume><year>2007</year></query>'
         );
         $response = json_encode([
             'status' => 'ok',
@@ -2328,7 +2371,7 @@ final class DoiTest extends testBaseClass {
         $title = 'Security, Steganography, and Watermarking of Multimedia Contents IX';
         $chapter = 'Digital imaging sensor identification (Further study)';
         $record = new SimpleXMLElement(
-            '<query><article_title>' . $chapter . '</article_title>' .
+            '<query><doi>' . $doi . '</doi><article_title>' . $chapter . '</article_title>' .
             '<volume_title>' . $title . '</volume_title><volume>6505</volume><year>2007</year></query>'
         );
         $stubs = [
@@ -2582,7 +2625,7 @@ final class DoiTest extends testBaseClass {
     }
 
     public function testSpieConversionImportsMissingBookFieldsWithoutJournalIssue(): void {
-        $record = new SimpleXMLElement('<query><article_title>' . self::WISE_PAPER . '</article_title>' .
+        $record = new SimpleXMLElement('<query><doi>' . '10.1117/12.611774' . '</doi><article_title>' . self::WISE_PAPER . '</article_title>' .
             '<volume_title>' . self::WISE_VOLUME . '</volume_title><volume>5899</volume><year>2005</year>' .
             '<journal_title>SPIE Proceedings</journal_title><issue>2</issue><first_page>58990R</first_page>' .
             '<contributors><contributor contributor_role="author"><surname>Mainzer</surname>' .
@@ -2736,7 +2779,7 @@ final class DoiTest extends testBaseClass {
     public function testSpieJournalArticleKeepsJournalMetadata(): void {
         $doi = '10.1117/12.7972298';
         $title = 'Scattering from Infrared Missile Domes';
-        $record = new SimpleXMLElement('<query><article_title>' . $title . '</article_title>' .
+        $record = new SimpleXMLElement('<query><doi>' . $doi . '</doi><article_title>' . $title . '</article_title>' .
             '<journal_title>Optical Engineering</journal_title><volume>17</volume><year>1978</year>' .
             '<first_page>647</first_page><last_page>651</last_page></query>');
         $this->with_function_stubs([
@@ -2774,7 +2817,7 @@ final class DoiTest extends testBaseClass {
         $paperTitle = 'Digital imaging sensor identification (further study)';
         $volumeTitle = 'Security, Steganography, and Watermarking of Multimedia Contents IX';
         $record = new SimpleXMLElement(
-            '<query><article_title>' . $paperTitle . '</article_title>' .
+            '<query><doi>' . $doi . '</doi><article_title>' . $paperTitle . '</article_title>' .
             '<volume_title>' . $volumeTitle . '</volume_title><volume>6505</volume><year>2007</year></query>'
         );
         $stubs = [
@@ -3085,6 +3128,7 @@ final class DoiTest extends testBaseClass {
     public function testDoiJsonSkipsRstlBackfileIssueMatchingVolume(): void {
         $template = $this->make_citation('{{cite journal|doi=10.1098/rstl.1873.0014|volume=163|title=XIII. Results}}');
         process_doi_json($template, '10.1098/rstl.1873.0014', [
+            'DOI' => '10.1098/rstl.1873.0014',
             'type' => 'journal-article',
             'issue' => '163',
             'title' => ['XIII. Results'],
@@ -3095,6 +3139,7 @@ final class DoiTest extends testBaseClass {
     public function testDoiJsonKeepsIssueWhenRecordHasVolume(): void {
         $template = $this->make_citation('{{cite journal|doi=10.1098/rstl.1867.0001|volume=157|title=Test}}');
         process_doi_json($template, '10.1098/rstl.1867.0001', [
+            'DOI' => '10.1098/rstl.1867.0001',
             'type' => 'journal-article',
             'issue' => '157',
             'volume' => '157',
@@ -3106,6 +3151,7 @@ final class DoiTest extends testBaseClass {
     public function testDoiJsonKeepsIssueOutsideFamily(): void {
         $template = $this->make_citation('{{cite journal|doi=10.1002/andp.201800355|volume=5|title=Test}}');
         process_doi_json($template, '10.1002/andp.201800355', [
+            'DOI' => '10.1002/andp.201800355',
             'type' => 'journal-article',
             'issue' => '5',
             'title' => ['Test'],
@@ -3116,6 +3162,7 @@ final class DoiTest extends testBaseClass {
     public function testDoiJsonSkipsArrayFormRstlBackfileIssue(): void {
         $template = $this->make_citation('{{cite journal|doi=10.1098/rstl.1873.0014|volume=163|title=XIII. Results}}');
         process_doi_json($template, '10.1098/rstl.1873.0014', [
+            'DOI' => '10.1098/rstl.1873.0014',
             'type' => 'journal-article',
             'issue' => ['163'],
             'title' => ['XIII. Results'],
@@ -3127,6 +3174,7 @@ final class DoiTest extends testBaseClass {
         // Some journals credit themselves as the author of editorials
         $template = $this->make_citation('{{cite journal|doi=10.1000/journal-as-author}}');
         process_doi_json($template, '10.1000/journal-as-author', [
+            'DOI' => '10.1000/journal-as-author',
             'type' => 'journal-article',
             'title' => ['An editorial'],
             'container-title' => ['The Lancet Child & Adolescent Health'],
@@ -3142,6 +3190,7 @@ final class DoiTest extends testBaseClass {
     public function testDoiJsonDoesNotAddJournalNameAsAuthorStringContainerTitle(): void {
         $template = $this->make_citation('{{cite journal|doi=10.1000/journal-as-author-string}}');
         process_doi_json($template, '10.1000/journal-as-author-string', [
+            'DOI' => '10.1000/journal-as-author-string',
             'type' => 'journal-article',
             'title' => ['An editorial'],
             'container-title' => 'Lancet Child and Adolescent Health', // string form; no "The"; "and" for "&"
@@ -3154,6 +3203,7 @@ final class DoiTest extends testBaseClass {
     public function testDoiJsonKeepsOtherAuthorsAndNumbersThemConsecutively(): void {
         $template = $this->make_citation('{{cite journal|doi=10.1000/journal-and-person}}');
         process_doi_json($template, '10.1000/journal-and-person', [
+            'DOI' => '10.1000/journal-and-person',
             'type' => 'journal-article',
             'title' => ['An editorial'],
             'container-title' => ['The Lancet Child & Adolescent Health'],
@@ -3201,6 +3251,7 @@ final class DoiTest extends testBaseClass {
     public function testDoiJsonStillAddsAuthorsWhenNoContainerTitle(): void {
         $template = $this->make_citation('{{cite journal|doi=10.1000/person-only}}');
         process_doi_json($template, '10.1000/person-only', [
+            'DOI' => '10.1000/person-only',
             'type' => 'journal-article',
             'title' => ['A paper'],
             'author' => [['given' => 'Jane', 'family' => 'Smith']],

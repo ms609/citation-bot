@@ -58,16 +58,20 @@ final class NistReportIntegrationTest extends testBaseClass {
             $this->assertSame($doi, $citation->get('doi'));
             if (!$rebuild) {
                 $this->assertSame($url, $citation->get('url'));
-                foreach (['title', 'publisher', 'number', 'chapter-url'] as $field) {
+                foreach (['title', 'publisher', 'number', 'chapter-url', 'date', 'year', 'isbn', 'volume'] as $field) {
                     $this->assertSame($before->get($field), $citation->get($field));
                 }
-                $this->assertTrue($citation->blank(['date', 'year']));
                 return;
             }
             $this->assertSame($name === 'cite web' ? 'cite document' : $name, $citation->wikiname());
             $this->assertSame($paper, $citation->get('title'));
             $this->assertSame($publisher, $citation->get('publisher'));
-            $this->assertSame('2020', $citation->get('date'));
+            if ($before->has('year')) {
+                $this->assertSame($before->get('year'), $citation->get('year'));
+                $this->assertTrue($citation->blank('date'));
+            } else {
+                $this->assertSame($before->get('date') ?: '2020', $citation->get('date'));
+            }
             $this->assertSame($name === 'cite report' ? 'NIST SP 800-53, Rev. 5' : '', $citation->get('number'));
             $this->assertTrue($citation->blank(['url', 'chapter']));
         });
@@ -80,12 +84,21 @@ final class NistReportIntegrationTest extends testBaseClass {
             'verified report cited as a web page' => ['cite web', [], '', true],
             'original publisher and edition agree' => ['cite report', [],
                 '|number=NIST SP 800-53, Rev. 5|publisher=National Institute of Standards and Technology', true],
+            'conflicting original publication year' => ['cite report', [], '|year=2019', false],
+            'conflicting original publication date' => ['cite report', [], '|date=2020-09-24', false],
+            'matching original publication date' => ['cite report', [], '|date=2020-09-23', true],
+            'matching original publication year' => ['cite report', [], '|year=2020', true],
+            'access date is unrelated to publication' => ['cite report', [], '|access-date=2025-01-01', true],
+            'uncorroborated original ISBN' => ['cite report', [], '|isbn=9780262033848', false],
+            'uncorroborated original volume' => ['cite report', [], '|volume=4', false],
             'missing REST' => ['cite report', null, '', false],
             'conflicting REST DOI' => ['cite report', ['DOI' => '10.6028/NIST.SP.800-53r4'], '', false],
             'conflicting REST title' => ['cite report', ['title' => ['An Unrelated Report']], '', false],
             'conflicting original title' => ['cite report', [], '|title=An Unrelated Report', false],
             'conflicting original edition' => ['cite report', [], '|number=NIST SP 800-53, Rev. 4', false],
             'conflicting original publisher' => ['cite report', [], '|publisher=Other Publisher', false],
+            'conflicting encoded PDF on default port' => ['cite report', [],
+                '|chapter-url=//nvlpubs.nist.gov:443/nistpubs/SpecialPublications/%4EIST.SP.800-53r4.pdf', false],
             'conflicting original PDF link' => ['cite report', [],
                 '|chapter-url=https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r4.pdf', false],
         ];

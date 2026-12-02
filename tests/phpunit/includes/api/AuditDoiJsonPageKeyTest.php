@@ -14,6 +14,7 @@ final class AuditDoiJsonPageKeyTest extends testBaseClass {
     public function testPageKeyIsRead(): void {
         $template = $this->make_citation('{{cite journal|title=A title}}');
         process_doi_json($template, '10.1000/page-key-test', [
+            'DOI' => '10.1000/page-key-test',
             'type' => 'journal-article',
             'title' => ['A title'],
             'page' => '177-209',
@@ -24,6 +25,7 @@ final class AuditDoiJsonPageKeyTest extends testBaseClass {
     public function testLegacyPagesKeyIsStillRead(): void {
         $template = $this->make_citation('{{cite journal|title=A title}}');
         process_doi_json($template, '10.1000/pages-key-test', [
+            'DOI' => '10.1000/pages-key-test',
             'type' => 'journal-article',
             'title' => ['A title'],
             'pages' => '177-209',
@@ -77,6 +79,7 @@ final class AuditDoiJsonPageKeyTest extends testBaseClass {
             '{{cite journal|title=Server-Human Communication in Lucid Dreams|year=2026|volume=19|pages=1–13}}'
         );
         process_doi_json($template, $doi, [
+            'DOI' => $doi,
             'type' => 'journal-article',
             'title' => ['Server-Human Communication in Lucid Dreams'],
             'volume' => '19',
@@ -92,6 +95,7 @@ final class AuditDoiJsonPageKeyTest extends testBaseClass {
     public function testDoiJsonIssueDesignationDoesNotFillBlankPage(string $pageKey): void {
         $template = $this->make_citation('{{cite journal|title=A title}}');
         process_doi_json($template, '10.1000/issue-as-page', [
+            'DOI' => '10.1000/issue-as-page',
             'type' => 'journal-article',
             'title' => ['A title'],
             $pageKey => 'No 1 (April 2026)',
@@ -103,6 +107,7 @@ final class AuditDoiJsonPageKeyTest extends testBaseClass {
     public function testRealFirstPageRangeStillAccepted(): void {
         $template = $this->make_citation('{{cite journal|title=A title|year=2026}}');
         process_doi_json($template, '10.1000/actual-pages', [
+            'DOI' => '10.1000/actual-pages',
             'type' => 'journal-article',
             'title' => ['A title'],
             'page' => '1-13',

@@ -77,6 +77,13 @@ function expand_by_doi(Template $template, bool $force = false): void {
     if ($expand || $check_spie_book) {
         $crossRef = query_crossref($doi);
         if ($crossRef) {
+            if (!crossref_openurl_doi_agrees($crossRef, $doi)) {
+                report_warning('Crossref OpenURL returned an unverified DOI for ' . doi_link($doi));
+                return;
+            }
+            if ($is_acm_doi && !crossref_citation_urls_agree($template, $doi)) {
+                return;
+            }
             if (in_array(mb_strtolower((string) @$crossRef->article_title), BAD_ACCEPTED_MANUSCRIPT_TITLES, true)) {
                 return;
             }
@@ -181,7 +188,7 @@ function expand_by_doi(Template $template, bool $force = false): void {
                 $crossref_rest_doi = '';
             }
             $springer_candidate = springer_lecture_notes_candidate($doi, $crossRef, $crossRefNewAPI);
-            if (!$is_acm_doi && (!$springer_candidate || $template->wikiname() !== 'cite conference') && $template->has('book-title')) {
+            if (!$is_acm_doi && !$springer_candidate && $template->has('book-title')) {
                 unset($crossRef->volume_title);
             }
             $report_title = '';
@@ -209,12 +216,11 @@ function expand_by_doi(Template $template, bool $force = false): void {
                     }
                     return;
                 }
-                if ($template->wikiname() === 'cite journal') {
-                    // Only a fully verified chapter may change a journal citation to a book.
-                    $template->change_name_to('cite book');
-                    if ($template->wikiname() !== 'cite book') {
-                        return;
-                    }
+                if ($template->wikiname() === 'cite journal' &&
+                    !$template->convert_verified_springer_journal_atomically(
+                        (string) $crossRef->article_title, (string) $crossRef->volume_title
+                    )) {
+                    return;
                 }
                 $springer_verified = true;
             }
@@ -287,7 +293,6 @@ function expand_by_doi(Template $template, bool $force = false): void {
                 if ($identity === null || $isbn === null || in_array($openurl_type, ['book_title', 'book_content'], true) ||
                     isset($crossRef->journal_title) || isset($crossRef->issue) || property_exists($crossRefNewAPI, 'issue') ||
                     !acm_proceedings_citation_agrees($template, $doi, $identity, $isbn, $crossRefNewAPI) ||
-                    !crossref_citation_urls_agree($template, $doi) ||
                     !crossref_proceedings_citation_page_aliases_agree($template) ||
                     !crossref_proceedings_volumes_agree($template, $crossRef, $crossRefNewAPI) ||
                     !crossref_proceedings_isbn_evidence_agrees($isbn !== '' ? $isbn : $cited_isbn, $crossRefNewAPI) ||
@@ -435,13 +440,10 @@ function expand_by_doi(Template $template, bool $force = false): void {
             } elseif (!$springer_candidate) {
                 $template->add_if_new('series', (string) $crossRef->series_title, 'crossref');
             }
-            $publication_year = (string) $crossRef->year;
-            if (count($crossRef->year) === 2 && (string) $crossRef->year[0]['media_type'] === 'online' &&
-                (string) $crossRef->year[1]['media_type'] === 'print') {
-                $publication_year = (string) $crossRef->year[1];
-            }
-            if (mb_strpos($doi, '10.7817/jameroriesoci') === false || $publication_year !== '2021') { // 10.7817/jameroriesoci "re-published" everything in 2021
-                $template->add_if_new("year", $publication_year, 'crossref');
+            $publication_year = crossref_openurl_publication_year($template, $crossRef);
+            if ($publication_year !== '' && (mb_strpos($doi, '10.7817/jameroriesoci') === false || $publication_year !== '2021')) {
+                // 10.7817/jameroriesoci "re-published" everything in 2021.
+                $template->add_if_new('year', $publication_year, 'crossref');
             }
             if ($template->blank(['editor', 'editor1', 'editor-last', 'editor1-last', 'editor-last1']) // If editors present, authors may not be desired
                     && $crossRef->contributors->contributor
@@ -766,31 +768,82 @@ function ieee_xplore_document_identifier(string $url): string|false|null {
     return $id ?? false;
 }
 
+/**
+ * Parse a known publisher URL without losing duplicate selectors or decoding a path twice.
+ * @param string $url
+ * @param list<string> $hosts
+ * @return array{host: string, path: string, query: string}|false|null
+ */
+function citation_publisher_url(string $url, array $hosts): array|false|null {
+    $url = html_entity_decode(mb_trim($url), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    if (str_starts_with($url, '//')) {
+        $url = 'https:' . $url;
+    }
+    $parts = parse_url($url);
+    if ($parts === false) {
+        foreach ($hosts as $host) {
+            if (preg_match('~\Ahttps?://' . preg_quote($host, '~') . '\.?(?=[:/?#]|\z)~i', $url) === 1) {
+                return false;
+            }
+        }
+        return null;
+    }
+    $host = mb_rtrim(mb_strtolower($parts['host'] ?? ''), '.');
+    if (!in_array($host, $hosts, true)) {
+        return null;
+    }
+    $scheme = mb_strtolower($parts['scheme'] ?? '');
+    $raw_path = $parts['path'] ?? '';
+    $path = rawurldecode($raw_path);
+    if (!in_array($scheme, ['http', 'https'], true) || isset($parts['user']) || isset($parts['pass']) ||
+        (isset($parts['port']) && $parts['port'] !== ($scheme === 'https' ? 443 : 80)) ||
+        preg_match('~%(?![0-9a-f]{2})~i', $raw_path) === 1 ||
+        preg_match('~[\x00-\x20\x7f\\\\]|(?:^|/)\.{1,2}(?:/|$)~', $path) === 1) {
+        return false;
+    }
+    return ['host' => $host, 'path' => $path, 'query' => $parts['query'] ?? ''];
+}
+
+/** Extract a DOI from a known resolver or publisher path. */
+function citation_link_doi(string $url): string|false|null {
+    $parts = citation_publisher_url($url, ['doi.org', 'dx.doi.org']);
+    if (!is_array($parts)) {
+        return $parts;
+    }
+    return preg_match('~\A/(10\.[0-9]{4,}/.+)\z~i', $parts['path'], $match) === 1 ? $match[1] : false;
+}
+
+/** @return list<string> */
+function crossref_citation_identity_urls(Template $template): array {
+    $urls = [];
+    foreach (['url', 'conference-url', 'conferenceurl', ...CHAPTER_URL_ALIASES] as $field) {
+        $urls[] = $template->get_without_comments_and_placeholders($field);
+        array_push($urls, ...$template->cookie_absent_original_values($field));
+    }
+    return $urls;
+}
+
 /** Check comparable identifiers in supplied DOI and publisher links. */
 function crossref_citation_urls_agree(Template $template, string $doi, string $related_doi = ''): bool {
     $is_acm = str_starts_with(mb_strtolower($doi), '10.1145/');
     $is_astm = astm_standard_candidate($doi);
     $is_ieee = ieee_standard_doi($doi);
     $is_springer = str_starts_with(mb_strtolower($doi), '10.1007/');
-    foreach (['url', 'conference-url', 'conferenceurl', ...CHAPTER_URL_ALIASES] as $field) {
-        $url = $template->get_without_comments_and_placeholders($field);
-        if (str_starts_with($url, '//')) {
-            $url = 'https:' . $url;
-        }
-        if (preg_match('~\Ahttps?://(?:dx\.)?doi\.org\.?(?::[0-9]+)?/([^?#]+)~i', $url, $parts) === 1) {
-            $linked_doi = rawurldecode($parts[1]);
-            if (!str_i_same($linked_doi, $doi) && !str_i_same($linked_doi, $related_doi)) {
-                return false;
-            }
+    $is_nist = nist_report_designation($doi) !== '';
+    foreach (crossref_citation_identity_urls($template) as $url) {
+        $linked_doi = citation_link_doi($url);
+        if ($linked_doi === false || ($linked_doi !== null &&
+            !str_i_same($linked_doi, doi_decode_transport($doi)) && !str_i_same($linked_doi, doi_decode_transport($related_doi)))) {
+            return false;
         }
         if ($is_acm && !acm_citation_url_agrees($url, $doi)) {
             return false;
         }
-        if ($is_springer &&
-            preg_match('~\Ahttps?://(?:link|rd)\.springer\.com\.?(?::[0-9]+)?/(?|chapter/(10\.[0-9]+(?:/|%2f)[^?#\s]+?)(?:/fulltext\.html)?/?|content/pdf/(10\.[0-9]+(?:/|%2f)[^?#\s]+?)\.pdf)(?:[?#]|\z)~i',
-                $url, $parts) === 1 &&
-            !str_i_same(rawurldecode($parts[1]), $doi)) {
-            return false;
+        if ($is_springer) {
+            $chapter = springer_chapter_url_doi($url);
+            if ($chapter === false || ($chapter !== null && !str_i_same($chapter, $doi))) {
+                return false;
+            }
         }
         if ($is_ieee) {
             $document = ieee_xplore_document_identifier($url);
@@ -798,32 +851,88 @@ function crossref_citation_urls_agree(Template $template, string $doi, string $r
                 return false;
             }
         }
-        if ($is_astm && preg_match('~\Ahttps?://(?:(?:www|store)\.)?astm\.org\.?(?::[0-9]+)?/(?:standards/)?([a-z][a-z0-9_]*-[0-9]{2}[a-z0-9]*)\.html(?:[?#]|\z)~i', $url, $parts) === 1 &&
-            !astm_standard_designation_matches_doi($parts[1], $doi)) {
-            return false;
+        if ($is_astm) {
+            $designation = astm_url_designation($url);
+            if ($designation === false || ($designation !== null && !astm_standard_designation_matches_doi($designation, $doi))) {
+                return false;
+            }
+        }
+        if ($is_nist) {
+            $report = nist_report_url_doi($url);
+            if ($report === false || ($report !== null && !str_i_same($report, $doi))) {
+                return false;
+            }
         }
     }
     return true;
 }
 
-/** Compare DOI selectors in both current and legacy ACM Digital Library links. */
+function astm_url_designation(string $url): string|false|null {
+    $parts = citation_publisher_url($url, ['astm.org', 'www.astm.org', 'store.astm.org']);
+    if (!is_array($parts)) {
+        return $parts;
+    }
+    $path = $parts['path'];
+    if (preg_match('~\A/(?:standards/)?([a-z][a-z0-9_]*-[0-9]{2}[a-z0-9]*)\.html\z~i', $path, $match) === 1) {
+        return $match[1];
+    }
+    return preg_match('~\A/(?:standards/)?[a-z][a-z0-9_]*-[0-9]~i', $path) === 1 ? false : null;
+}
+
+/** A native Springer chapter page or PDF is a separate assertion of chapter identity. */
+function springer_chapter_url_doi(string $url): string|false|null {
+    $parts = citation_publisher_url($url, ['link.springer.com', 'rd.springer.com', 'link.springernature.com']);
+    if (!is_array($parts)) {
+        return $parts;
+    }
+    $path = $parts['path'];
+    if (preg_match('~\A/(?|chapter/(10\.[0-9]{4,}/[^/]+)(?:/fulltext\.html)?/?|content/pdf/(10\.[0-9]{4,}/[^/]+)\.pdf)\z~i', $path, $match) === 1) {
+        return $match[1];
+    }
+    return preg_match('~\A/(?:chapter|content/pdf)(?:/|\z)~i', $path) === 1 ? false : null;
+}
+
+/** Compare current DOI paths and legacy article selectors without guessing from nonnumeric DOI suffixes. */
 function acm_citation_url_agrees(string $url, string $doi): bool {
-    $host = '~\Ahttps?://dl\.acm\.org\.?(?::[0-9]+)?/';
-    if (preg_match($host . 'doi/(?:(?:abs|full|pdf|epdf)/)?(10\.1145(?:/|%2f)[^?#]+)~i', $url, $parts) === 1) {
-        return str_i_same(rawurldecode($parts[1]), $doi);
+    $parts = citation_publisher_url($url, ['dl.acm.org', 'portal.acm.org']);
+    if (!is_array($parts)) {
+        return $parts === null;
     }
-    if (preg_match($host . 'citation\.cfm\?([^#]*)~i', $url, $parts) !== 1) {
-        return true;
+    $path = $parts['path'];
+    if (preg_match('~\A/doi(?:/|\z)~i', $path) === 1) {
+        return preg_match('~\A/doi/(?:(?:abs|full|pdf|epdf)/)?(10\.1145/.+)\z~i', $path, $match) === 1 &&
+            str_i_same($match[1], $doi);
     }
-    $query = html_entity_decode($parts[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
-    foreach (explode('&', $query) as $parameter) {
+    if (!str_i_same($path, '/citation.cfm')) {
+        return preg_match('~\A/citation\.cfm[/;]~i', $path) !== 1;
+    }
+    $selectors = [];
+    if (str_contains($parts['query'], ';')) {
+        return false;
+    }
+    foreach (explode('&', $parts['query']) as $parameter) {
         $pair = explode('=', $parameter, 2);
         $key = mb_strtolower(rawurldecode($pair[0]));
-        if (str_starts_with($key, 'doi[') || ($key === 'doi' && !str_i_same(rawurldecode($pair[1] ?? ''), $doi))) {
+        if (str_starts_with($key, 'doi[') || str_starts_with($key, 'id[')) {
             return false;
         }
+        if ($key !== 'doi' && $key !== 'id') {
+            continue;
+        }
+        if (isset($selectors[$key]) || !isset($pair[1]) || $pair[1] === '') {
+            return false;
+        }
+        $selectors[$key] = rawurldecode($pair[1]);
     }
-    return true;
+    if (isset($selectors['doi']) && !str_i_same($selectors['doi'], $doi)) {
+        return false;
+    }
+    if (isset($selectors['id'])) {
+        // ACM's legacy proceedings identifiers are deposited as <volume-id>.<article-id>.
+        return preg_match('~\A10\.1145/[1-9][0-9]*\.([1-9][0-9]*)\z~i', $doi, $match) === 1 &&
+            $selectors['id'] === $match[1];
+    }
+    return isset($selectors['doi']);
 }
 
 /** Keep ambiguous book-like records on the proceedings path unless both records identify an ordinary book. */
@@ -841,7 +950,7 @@ function acm_requires_proceedings_verification(SimpleXMLElement $openurl, object
         'book_content' => in_array($rest_type, ['book-chapter', 'book-section', 'book-part', 'reference-entry'], true),
         default => false,
     };
-    return !$book_type_agrees || $openurl->doi->count() !== 1 || !str_i_same((string) $openurl->doi, $doi) ||
+    return !$book_type_agrees || !crossref_openurl_doi_agrees($openurl, $doi) ||
         !is_string($rest->DOI ?? null) || !str_i_same($rest->DOI, $doi);
 }
 
@@ -999,7 +1108,7 @@ function crossref_proceedings_isbn_key(string $isbn): string {
  * @return array{paper: string, volume: string}|null
  */
 function crossref_proceedings_record_identity(string $doi, SimpleXMLElement $openurl, object $rest): ?array {
-    foreach ([$openurl->doi, $openurl->article_title, $openurl->volume_title] as $field) {
+    foreach ([$openurl->article_title, $openurl->volume_title] as $field) {
         if (!$field instanceof SimpleXMLElement || count($field) !== 1 || $field->xpath('./*') !== []) {
             return null;
         }
@@ -1007,8 +1116,7 @@ function crossref_proceedings_record_identity(string $doi, SimpleXMLElement $ope
     if ($doi === '' ||
         ($rest->type ?? null) !== 'proceedings-article' ||
         !is_string($rest->DOI ?? null) || !str_i_same($rest->DOI, $doi) ||
-        count($openurl->doi) !== 1 || !str_i_same((string) $openurl->doi, $doi) ||
-        count($openurl->article_title) !== 1 || count($openurl->volume_title) !== 1 ||
+        !crossref_openurl_doi_agrees($openurl, $doi) ||
         (property_exists($rest, 'subtitle') && $rest->subtitle !== [])) {
         return null;
     }
@@ -1076,13 +1184,17 @@ function acm_proceedings_citation_agrees(Template $template, string $doi, array 
 }
 
 /** A matching ISBN can corroborate a missing final plural s in an ACM journal field. */
-function acm_proceedings_venue_agrees(string $cited, string $deposited, bool $matching_isbn): bool {
-    if (crossref_proceedings_titles_match($cited, $deposited)) {
-        return true;
+function acm_proceedings_plural_correction(string $cited, string $deposited, bool $matching_isbn): string {
+    if (!$matching_isbn || preg_match('~(?:\A|\s)\p{Lu}?\p{Ll}{3,}\z~u', $cited) !== 1 ||
+        !crossref_proceedings_titles_match($cited . 's', $deposited)) {
+        return '';
     }
-    $cited = mb_trim($cited);
-    return $matching_isbn && preg_match('~(?:\A|\s)\p{Lu}?\p{Ll}{3,}\z~u', $cited) === 1 &&
-        crossref_proceedings_titles_match($cited . 's', $deposited);
+    return $cited . 's';
+}
+
+function acm_proceedings_venue_agrees(string $cited, string $deposited, bool $matching_isbn): bool {
+    return crossref_proceedings_titles_match($cited, $deposited) ||
+        acm_proceedings_plural_correction($cited, $deposited, $matching_isbn) !== '';
 }
 
 /** Compare explicit article numbers while allowing textual pin cites such as section names. */
@@ -1307,39 +1419,69 @@ function crossref_proceedings_publication_year(mixed $date): ?int {
     return $year;
 }
 
+/**
+ * Read a single unlabeled year or one year per publication medium.
+ * @return array<string, int>|null Null means malformed or ambiguous years.
+ */
+function crossref_openurl_publication_years(SimpleXMLElement $openurl): ?array {
+    $years = [];
+    foreach ($openurl->year as $element) {
+        $medium = (string) $element['media_type'];
+        $value = mb_trim((string) $element);
+        if (!in_array($medium, ['', 'print', 'online'], true) || isset($years[$medium]) ||
+            $element->xpath('./*') !== [] || preg_match('~\A[1-9][0-9]{0,3}\z~', $value) !== 1 ||
+            (int) $value > (int) date('Y') + 3) {
+            return null;
+        }
+        $years[$medium] = (int) $value;
+    }
+    if (count($years) > 1 && (isset($years['']) || max($years) - min($years) > 1)) {
+        return null;
+    }
+    return $years;
+}
+
+/** Prefer an existing documented year, then the print year, regardless of XML order. */
+function crossref_openurl_publication_year(Template $template, SimpleXMLElement $openurl): string {
+    $years = crossref_openurl_publication_years($openurl);
+    if ($years === null || $years === []) {
+        return '';
+    }
+    $cited_year = (int) $template->year();
+    if (in_array($cited_year, $years, true)) {
+        return (string) $cited_year;
+    }
+    if ($cited_year !== 0 && count($years) > 1) {
+        return '';
+    }
+    return (string) ($years['print'] ?? $years['online'] ?? $years['']);
+}
+
 /** Adjacent documented print/online publication years may differ. */
 function crossref_proceedings_years_agree(Template $template, SimpleXMLElement $openurl, object $rest, bool $require_isbn_year = false): bool {
-    $openurl_year = mb_trim((string) $openurl->year);
-    $year_count = count($openurl->year);
-    if ($year_count > 1) {
-        if ($year_count !== 2 || $openurl_year === '' || $openurl_year !== mb_trim((string) $openurl->year[1]) ||
-            $openurl->year[0]->xpath('./*') !== [] || $openurl->year[1]->xpath('./*') !== []) {
-            return false;
-        }
-        $media_types = [(string) $openurl->year[0]['media_type'], (string) $openurl->year[1]['media_type']];
-        sort($media_types, SORT_STRING);
-        if ($media_types !== ['online', 'print']) {
-            return false;
-        }
+    $openurl_years = crossref_openurl_publication_years($openurl);
+    if ($openurl_years === null) {
+        return false;
     }
-    $years = [];
+    $rest_years = [];
     foreach (['published', 'published-print', 'published-online', 'issued'] as $field) {
         if (property_exists($rest, $field)) {
             $year = crossref_proceedings_publication_year($rest->{$field});
             if ($year === null) {
                 return false;
             }
-            $years[] = $year;
+            $rest_years[$field] = $year;
         }
     }
-    if ($openurl_year !== '') {
-        if (preg_match('~\A[1-9][0-9]{3}\z~D', $openurl_year) !== 1 ||
-            (int) $openurl_year > (int) date('Y') + 2 ||
-            ($years !== [] && !in_array((int) $openurl_year, $years, true))) {
+    foreach ($openurl_years as $medium => $year) {
+        $same_medium = $rest_years['published-' . $medium] ?? null;
+        if ($year < 1000 || $year > (int) date('Y') + 2 ||
+            ($same_medium !== null && $year !== $same_medium) ||
+            ($rest_years !== [] && !in_array($year, $rest_years, true))) {
             return false;
         }
-        $years[] = (int) $openurl_year;
     }
+    $years = [...array_values($rest_years), ...array_values($openurl_years)];
     if ($years !== [] && max($years) - min($years) > 1) {
         return false;
     }
@@ -1482,6 +1624,7 @@ function convert_acm_proceedings_journal(Template $template, string $paper_title
     $prefix = $template->has('CITATION_BOT_PLACEHOLDER_journal') ? 'CITATION_BOT_PLACEHOLDER_' : '';
     $title = $template->get_without_comments_and_placeholders($prefix . 'title');
     $journal = $template->get_without_comments_and_placeholders($prefix . 'journal');
+    $original_journal = $template->get3($prefix . 'journal');
     if ($title === '' || $journal === '' || mb_trim($paper_title) === '' || mb_trim($volume_title) === '' ||
         !crossref_proceedings_titles_match($title, $paper_title) || str_equivalent($title, $journal) ||
         str_equivalent($paper_title, $volume_title) ||
@@ -1517,14 +1660,10 @@ function convert_acm_proceedings_journal(Template $template, string $paper_title
         }
         return false;
     }
-    if (!crossref_proceedings_titles_match($journal, $volume_title) &&
-        $template->get3('title') === $journal && strpbrk($journal, "[<'&") === false) {
-        $book_title = wikify_external_text($volume_title);
-        if ($book_title !== '') {
-            $template->set('title', $book_title);
-        }
-    }
-    return true;
+    $book_title = crossref_proceedings_titles_match($journal, $volume_title) ? $original_journal :
+        acm_proceedings_plural_correction($original_journal, $volume_title, $isbn_matches);
+    return $book_title !== '' && crossref_proceedings_titles_match($template->get3('title'), $original_journal) &&
+        ($template->get3('title') === $book_title || $template->set('title', $book_title));
 }
 
 /** Strip an outer title element from the comparison text from Crossref. */
@@ -1585,6 +1724,16 @@ function add_spie_proceedings_book_fields(Template $template, string $volume_tit
 
 function parse_crossref_xml_response(string $raw_xml): ?SimpleXMLElement {
     return ExternalApiResponseGuard::decodeXml($raw_xml);
+}
+
+/** A resolved record must contain exactly one scalar DOI for the requested work. */
+function crossref_openurl_doi_agrees(SimpleXMLElement $openurl, string $doi): bool {
+    $identifier = $openurl->doi;
+    if (count($identifier) !== 1 || $identifier->xpath('./*') !== [] ||
+        !doi_metadata_identifiers_match((string) $identifier, $doi)) {
+        return false;
+    }
+    return $openurl->xpath('preceding-sibling::*[local-name() = "query"] | following-sibling::*[local-name() = "query"]') === [];
 }
 
 /** OpenURL uses the volume field for a DOI registered at report title level. */
@@ -1741,7 +1890,8 @@ function doi_decode_transport(string $doi): string {
 }
 
 function doi_metadata_identifiers_match(string $reported, string $requested): bool {
-    return str_i_same(doi_decode_transport(mb_trim($reported)), doi_decode_transport(mb_trim($requested)));
+    return mb_trim($reported) !== '' && mb_trim($requested) !== '' &&
+        str_i_same(doi_decode_transport(mb_trim($reported)), doi_decode_transport(mb_trim($requested)));
 }
 
 /**
@@ -1750,6 +1900,9 @@ function doi_metadata_identifiers_match(string $reported, string $requested): bo
  * @param array<mixed> $json
  */
 function process_doi_json(Template $template, string $doi, array $json): void {
+    if (!array_key_exists('DOI', $json) && !array_key_exists('doi', $json)) {
+        return;
+    }
     foreach (['DOI', 'doi'] as $field) {
         if (array_key_exists($field, $json) && (!is_string($json[$field]) || !doi_metadata_identifiers_match($json[$field], $doi))) {
             return;
@@ -1763,7 +1916,6 @@ function process_doi_json(Template $template, string $doi, array $json): void {
     }
     if (mb_stripos($doi, '10.1145/') === 0 &&
         (!in_array($type, ['article-journal', 'journal-article'], true) ||
-            (!isset($json['DOI']) && !isset($json['doi'])) ||
             !is_string($container_title) || mb_trim($container_title) === '' ||
             (is_array($json['container-title'] ?? null) && count($json['container-title']) !== 1) ||
             !empty($json['ISBN']) || !empty($json['isbn-type']))) {
