@@ -5628,6 +5628,9 @@ final class Template
                 case 'citeseerx':
                     if ($this->blank($param) || !$this->blank(['hdl', 'doi', 'bibcode', 'pmid', 'pmc', 'arxiv', 'url'])) {
                         $this->forget($param);
+                    } elseif ($this->blank('url')) {
+                        $the_citeseerx = $this->get($param);
+                        $this->rename($param, 'url', 'https://citeseerx.ist.psu.edu/viewdoc/summary?doi=' . $the_citeseerx);
                     }
                     return;
 
