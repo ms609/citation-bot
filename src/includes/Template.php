@@ -5626,7 +5626,7 @@ final class Template
                     return;
 
                 case 'citeseerx':
-                    if ($this->blank($param) || !$this->blank(['hdl', 'doi', 'bibcode', 'pmid', 'pmc', 'arxiv', 'url'])) {
+                    if ($this->blank($param) || !$this->blank(['hdl', 'doi', 'bibcode', 'pmid', 'pmc', 'arxiv', 'url', 's2cid', 'chapter-url', 'mr', 'isbn', 'jstor', 'oclc', 'ol', 'osti', 'ssrn', 'zbl', 'biorxiv', 'medrxiv'])) {
                         $this->forget($param);
                     }
                     return;
