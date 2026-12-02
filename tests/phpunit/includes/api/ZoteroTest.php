@@ -556,6 +556,53 @@ final class ZoteroTest extends testBaseClass {
         $this->assertSame('Sunbeam: An extensible pipeline for analyzing metagenomic sequencing experiments', $expanded->get2('title'));
     }
 
+    #[DataProvider('alternatePreprintUrlCases')]
+    public function testAlternatePreprintLookupChecksPublishedAndPreprintLinks(string $linkedDoi, bool $lookup): void {
+        if (!SLOW_MODE || !function_exists('uopz_set_return')) {
+            $this->markTestSkipped('Slow mode and uopz are required for the preprint lookup');
+        }
+        $published = '10.1000/published';
+        $preprint = '10.1101/2024.03.20.585939';
+        $response = json_encode(['DOI' => $preprint, 'type' => 'posted-content', 'title' => 'An Example Preprint'],
+            JSON_THROW_ON_ERROR);
+        $requests = 0;
+        /** @psalm-suppress UnusedFunctionCall */
+        uopz_set_return(Zotero::class, 'zotero_request', '');
+        try {
+            $this->with_function_stubs([
+                'doi_active' => true, 'doi_works' => true,
+                'bot_curl_exec' => static function (CurlHandle $handle) use (&$requests, $preprint, $response): string {
+                    if ((string) curl_getinfo($handle, CURLINFO_EFFECTIVE_URL) === 'https://doi.org/' . $preprint) {
+                        ++$requests;
+                        return $response;
+                    }
+                    return '';
+                },
+            ], function () use ($published, $preprint, $linkedDoi, $lookup, &$requests): void {
+                $url = 'https://doi.org/' . $linkedDoi;
+                $template = $this->make_citation('{{cite journal|doi=' . $published . '|biorxiv=' . $preprint . '|url=' . $url . '}}');
+                $templates = [$template];
+                Zotero::query_url_api_class($templates);
+                $this->assertSame($lookup ? 1 : 0, $requests);
+                $this->assertSame($lookup ? 'An Example Preprint' : '', $template->get('title'));
+                $this->assertSame($published, $template->get('doi'));
+                $this->assertSame($url, $template->get('url'));
+            });
+        } finally {
+            /** @psalm-suppress UnusedFunctionCall */
+            uopz_unset_return(Zotero::class, 'zotero_request');
+        }
+    }
+
+    /** @return array<string, array{string, bool}> */
+    public static function alternatePreprintUrlCases(): array {
+        return [
+            'published DOI URL' => ['10.1000/published', true],
+            'preprint DOI URL' => ['10.1101/2024.03.20.585939', true],
+            'unrelated DOI URL' => ['10.1000/unrelated', false],
+        ];
+    }
+
     public function testZoteroDoesNotPromotePreprintIdsWithImpossibleDates(): void {
         if (!SLOW_MODE || !function_exists('uopz_set_return')) {
             $this->markTestSkipped('Slow mode and uopz are required for the preprint lookup');

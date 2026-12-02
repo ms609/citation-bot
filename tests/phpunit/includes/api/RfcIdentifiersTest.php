@@ -59,6 +59,8 @@ final class RfcIdentifiersTest extends testBaseClass {
         return [
             'matching DOI' => ['|doi=10.17487/RFC9110', true],
             'matching URL' => ['|url=https://www.rfc-editor.org/info/rfc9110/', true],
+            'matching XML URL' => ['|doi=10.17487/RFC9110|url=https://www.rfc-editor.org/rfc/rfc9110.xml', true],
+            'conflicting XML URL' => ['|doi=10.17487/RFC9110|url=https://www.rfc-editor.org/rfc/rfc9111.xml', false],
             'conflicting DOI' => ['|doi=10.17487/RFC1950', false],
             'conflicting URL' => ['|url=https://www.rfc-editor.org/info/rfc1950/', false],
             'conflicting fragment' => ['|doi=10.17487/RFC9110|url=https://www.rfc-editor.org/rfc/rfc1950.html#section-1', false],
@@ -164,6 +166,38 @@ final class RfcIdentifiersTest extends testBaseClass {
     public function testExistingRfcDoesNotFetchConflictingDoi(): void {
         $template = $this->make_citation('{{cite web|title=HTTP Semantics|rfc=9110|doi=10.17487/RFC1950}}');
         $this->assertFalse(rfc_citation_identity_agrees($template, '9110', true));
+    }
+
+    public function testRfcCitationRejectsUnrelatedDoiLink(): void {
+        $citation = $this->make_citation(
+            '{{cite report|title=HTTP Semantics|doi=10.17487/RFC9110|url=//doi.org:443/10.1000%2Fother}}'
+        );
+        $this->assertFalse(rfc_citation_identity_agrees($citation, '9110'));
+        $citation->set('url', '//www.rfc-editor.org:443/rfc/%72fc9110.pdf');
+        $this->assertTrue(rfc_citation_identity_agrees($citation, '9110'));
+        $citation->set('url', '//www.rfc-editor.org:443/rfc/%72fc1950.pdf');
+        $this->assertFalse(rfc_citation_identity_agrees($citation, '9110'));
+    }
+
+    public function testVerifiedIdentifierOnlyRfcDuringPageProcessing(): void {
+        $doi = '10.17487/RFC9110';
+        $title = 'HTTP Semantics';
+        $xml = '<query><doi type="report-paper_title">' . $doi . '</doi><volume_title>' . $title .
+            '</volume_title><year media_type="online">2022</year></query>';
+        $rest = (object) ['DOI' => $doi, 'type' => 'report', 'title' => [$title],
+            'issued' => (object) ['date-parts' => [[2022, 6]]]];
+        $this->with_function_stubs([
+            'doi_works' => true, 'doi_active' => true, 'bot_curl_exec' => '', 'curl_exec' => false, 'sleep' => 0,
+            'query_crossref' => static fn (): SimpleXMLElement => new SimpleXMLElement($xml), 'query_crossref_newapi' => $rest,
+        ], function () use ($doi, $title): void {
+            $template = $this->process_citation('{{cite report|doi=' . $doi . '}}');
+            $this->assertSame('cite report', $template->wikiname());
+            $this->assertSame($doi, $template->get('doi'));
+            $this->assertSame($title, $template->get('title'));
+            $this->assertSame('9110', $template->get('rfc'));
+            $this->assertSame('2022', $template->get('date'));
+            $this->assertTrue($template->blank('chapter'));
+        });
     }
 
     public function testCrossrefRejectsWrongTypeAndYear(): void {

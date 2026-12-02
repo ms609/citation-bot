@@ -72,6 +72,7 @@ final class WebToJournalConversionTest extends testBaseClass {
             $this->assertSame('Publisher Portal', $template->get('website'));
 
             process_doi_json($template, self::DOI, [
+                'DOI' => self::DOI,
                 'type' => 'journal-article',
                 'container-title' => ['Management Science'],
             ]);

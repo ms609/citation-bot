@@ -77,7 +77,7 @@ final class SpringerLectureNotesIntegrationTest extends testBaseClass {
             '</article_title><volume_title>' . $book . '</volume_title><series_title>' . $series .
             '</series_title><isbn>978-3-642-39206-1</isbn><volume>7965</volume><year>2013</year></query>');
         $rest = (object) array_replace(['DOI' => $doi, 'type' => 'book-chapter', 'title' => [$paper],
-            'container-title' => [$book], 'publisher' => 'Springer Berlin Heidelberg', 'volume' => '7965',
+            'container-title' => [$book, $series], 'publisher' => 'Springer Berlin Heidelberg', 'volume' => '7965',
             'ISBN' => ['978-3-642-39206-1']], $overrides);
         $this->with_function_stubs([
             'doi_works' => true, 'doi_active' => true, 'bot_curl_exec' => '', 'curl_exec' => false, 'sleep' => 0,

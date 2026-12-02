@@ -60,7 +60,12 @@ Bugs and requested changes are listed here: <https://en.wikipedia.org/wiki/User_
 For IEEE standards with a `10.1109/IEEESTD.*` DOI, Citation Bot uses Crossref's
 full XML record to format compatible citations as `{{cite book}}`. It puts the
 standard designation in `|title=` and the descriptive title in `|chapter=`.
-Existing publication dates and page ranges are preserved.
+Existing publication dates and page ranges are preserved. IEEE and ASTM
+conversion declines citations with a DOI or recognized publisher URL for a different edition.
+IEEE Xplore PDF stamp links and legacy article links are checked without an
+extra request. Missing, invalid, or conflicting article numbers prevent
+standards enrichment.
+Recognized standards do not use generic DOI expansion on unsupported templates.
 
 For other publishers, DOI expansion can convert an existing journal citation
 with book-like proceedings metadata to `{{cite book}}` when the Crossref REST
@@ -71,8 +76,46 @@ are staged on a deep copy and committed only when the original populated
 parameters survive. If conversion is declined, that book-like Crossref record
 can fill only missing year and numeric page locators when both records and the
 existing citation agree on publication identity. Title matching is case-sensitive;
-only adjacent documented publication years and verified numeric page ranges are accepted. Existing ACM,
-SPIE and IEEE standards paths are unchanged. No new network requests are made.
+only adjacent documented publication years and verified numeric page ranges are accepted.
+ACM proceedings use the same Crossref identity, ISBN, and locator checks.
+Ordinary ACM books and chapters use book metadata when both records agree on
+their type and DOI. An exact proceedings title can support conversion when
+the ISBN is absent. When both records corroborate a print and electronic
+edition, the bot keeps an existing matching ISBN or leaves the field blank.
+With a matching ISBN, the bot may append a missing final plural s to an
+ACM proceedings title. The rest of the supplied title, including its markup,
+is preserved. Paper and book titles must match with case and punctuation
+preserved. Conversion and ISBN addition are staged together.
+
+Crossref OpenURL, Crossref REST and negotiated DOI records must identify
+the requested DOI before the bot imports fields from them. Equivalent
+URL-encoded DOIs are accepted.
+Targeted publisher checks require their designated metadata sources.
+
+Springer Lecture Notes title-only recovery converts eligible web citations
+to book citations and adds the verified chapter and book titles. A matching
+DOI resolver or native chapter URL can move to `|chapter-url=` with its
+access flag. Compatible access dates, language, reference labels and existing
+identifiers are preserved. Limited recovery leaves ISBN, series, publisher,
+publication date, volume and pages unset.
+
+A series identified by either OpenURL or REST is sufficient for title-only
+recovery when the DOI, chapter title, book title and ISBN evidence agree.
+During a REST outage, OpenURL must supply the recognized series and verified
+chapter identity. Conflicting identity evidence or a rejected REST response
+blocks recovery. Full enrichment requires the same recognized series in
+both records. OpenURL ISBNs must be valid and agree with their edition
+labels. An untyped ISBN that differs from the chapter's electronic ISBN
+needs REST corroboration.
+Fully verified Springer conference citations keep `{{cite conference}}`
+and use `|title=` for the paper and `|book-title=` for the proceedings. The
+verification checks legacy full-text chapter links and ISBN-bearing Springer
+book links against the chapter and its corroborated editions. Springer Lecture
+Notes enrichment supports book, journal, web, conference, and CS2 citations
+that pass their identity checks. Recognized NIST report and RFC DOIs
+require the targeted Crossref checks regardless of citation template.
+A NIST citation with a cookieAbsent placeholder can be rebuilt after both
+Crossref records verify the report and the original citation evidence agrees.
 
 ## Web Interface vs. Gadget: Slow Mode Differences
 

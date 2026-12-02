@@ -16,6 +16,7 @@ final class MemoirsSeriesTest extends testBaseClass {
             '|arxiv=math/0611106}}');
 
         process_doi_json($template, self::DOI, [
+            'DOI' => self::DOI,
             'type' => 'journal-article',
             'title' => [self::TITLE],
             'container-title' => [self::FULL_NAME],
