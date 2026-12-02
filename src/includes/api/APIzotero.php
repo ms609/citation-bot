@@ -2335,6 +2335,9 @@ final class Zotero {
                                 case 'seriesEditor': // https://www.jstor.org/stable/10.3138/9781442689039
                                     $authorParam = '';
                                     break;
+                                case 'programmer': // https://zenodo.org/record/7768344
+                                    $authorParam = '';
+                                    break;
                                 default:                                // @codeCoverageIgnore
                                     report_minor_error("Unrecognized creator type: " . echoable($creatorType) . ' FROM ' . echoable($url));   // @codeCoverageIgnore
                                     $authorParam = '';                          // @codeCoverageIgnore
