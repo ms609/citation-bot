@@ -23,13 +23,19 @@ FROM php:8.6-apache@sha256:17e914da4f48db2a395f3a9e69206cd311b2d8dfdebc802477a31
 # 		}
 # 	]
 # }
-RUN pecl install xdebug \
+RUN apt-get update \
+    && apt-get install --no-install-recommends -y \
+        $PHPIZE_DEPS \
+    && pecl install xdebug \
     && docker-php-ext-enable xdebug \
     && echo "xdebug.mode=debug,coverage" >> /usr/local/etc/php/conf.d/docker-php-ext-xdebug.ini \
     && echo "xdebug.client_host=host.docker.internal" >> /usr/local/etc/php/conf.d/docker-php-ext-xdebug.ini \
     && echo "xdebug.client_port=9007" >> /usr/local/etc/php/conf.d/docker-php-ext-xdebug.ini \
     && echo "xdebug.idekey=VSCODE" >> /usr/local/etc/php/conf.d/docker-php-ext-xdebug.ini \
-    && echo "xdebug.start_with_request=trigger" >> /usr/local/etc/php/conf.d/docker-php-ext-xdebug.ini
+    && echo "xdebug.start_with_request=trigger" >> /usr/local/etc/php/conf.d/docker-php-ext-xdebug.ini \
+    && apt-get purge -y --auto-remove $PHPIZE_DEPS \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
 
 # Apply OS security patches, install system packages, PHP extensions, and composer in one layer
 # to minimize layer count where OS package vulnerabilities (e.g. perl) are reported
