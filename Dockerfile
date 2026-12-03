@@ -39,22 +39,28 @@ RUN apt-get update \
 
 # Apply OS security patches, install system packages, PHP extensions, and composer in one layer
 # to minimize layer count where OS package vulnerabilities (e.g. perl) are reported
-RUN apt-get update && apt-get upgrade -y \
-    && apt-get install --no-install-recommends -y \
-        libcurl4-openssl-dev \
-        libonig-dev \
-        libxml2-dev \
-        git \
-        zip \
-        unzip \
-    && apt-get clean && rm -rf /var/lib/apt/lists/* \
-    && docker-php-ext-install curl mbstring xml pcntl \
-    && curl -sS https://getcomposer.org/installer -o composer-setup.php \
-    && EXPECTED_SIGNATURE=$(curl -sS https://composer.github.io/installer.sig) \
-    && ACTUAL_SIGNATURE=$(php -r "echo hash_file('sha384', 'composer-setup.php');") \
-    && if [ "$EXPECTED_SIGNATURE" != "$ACTUAL_SIGNATURE" ]; then echo 'ERROR: Invalid installer signature' >&2; rm composer-setup.php; exit 1; fi \
-    && php composer-setup.php --install-dir=/usr/local/bin --filename=composer \
-    && rm composer-setup.php
+RUN set -eux; \
+    apt-get update; \
+    apt-get install --no-install-recommends -y $PHPIZE_DEPS; \
+    mkdir -p /tmp/xdebug; \
+    curl -fsSL https://pecl.php.net/get/xdebug -o /tmp/xdebug.tgz; \
+    tar -xzf /tmp/xdebug.tgz -C /tmp/xdebug --strip-components=1; \
+    cd /tmp/xdebug; \
+    phpize; \
+    ./configure --enable-xdebug; \
+    make -j"$(nproc)"; \
+    make install; \
+    docker-php-ext-enable xdebug; \
+    echo "xdebug.mode=debug,coverage" >> /usr/local/etc/php/conf.d/docker-php-ext-xdebug.ini; \
+    echo "xdebug.client_host=host.docker.internal" >> /usr/local/etc/php/conf.d/docker-php-ext-xdebug.ini; \
+    echo "xdebug.client_port=9007" >> /usr/local/etc/php/conf.d/docker-php-ext-xdebug.ini; \
+    echo "xdebug.idekey=VSCODE" >> /usr/local/etc/php/conf.d/docker-php-ext-xdebug.ini; \
+    echo "xdebug.start_with_request=trigger" >> /usr/local/etc/php/conf.d/docker-php-ext-xdebug.ini; \
+    cd /; \
+    rm -rf /tmp/xdebug /tmp/xdebug.tgz; \
+    apt-get purge -y --auto-remove $PHPIZE_DEPS; \
+    apt-get clean; \
+    rm -rf /var/lib/apt/lists/*
 
 # Allow directory listings. Not a security issue since this is a test environment.
 RUN a2enmod autoindex \
