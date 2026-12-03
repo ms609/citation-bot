@@ -1,0 +1,59 @@
+{
+  "reviewed_blobs": {
+    "src/category.php": "c15d0544:2e8d5290:974abaad:277a1950:6912fc1d",
+    "src/process_page.php": "73617da4:21a83973:4905639c:22b3fedc:a2a47e8d",
+    "src/resume.php": "60a87254:6e78e4e4:090d56e9:4020d9ee:4c813e90",
+    "src/gadgetapi.php": "6a096aeb:3e76e338:bfc11e31:9a76a703:011cfc6c",
+    "src/includes/DeploymentGit.php": "d90edf69:f1ede017:02268413:65e8f050:0a9633dc",
+    "src/includes/request_security.php": "5adb2956:495e334f:8d2098aa:dce5b607:82860a1f",
+    "src/includes/user_messages.php": "f5f51753:d68c14cc:1f24fd45:acdf763e:30e48558",
+    "src/includes/setup.php": "fcd6257e:7af437a9:0c99c206:632e9164:5febff3f",
+    "src/includes/PublicConfig.php": "cc6443e8:98bce31a:5fa1faf3:29b7dc9c:fe1160db",
+    "src/includes/GadgetApi.php": "d75ce047:7d79c11d:6b91b025:1dd8e442:65a9d5fe",
+    "src/gitpull.php": "43591f86:8321beb0:ad4db427:76b8d855:cd287d58"
+  },
+  "findings": [
+    {
+      "rule": "php.lang.security.injection.echoed-request.echoed-request",
+      "path": "src/category.php",
+      "line": 80,
+      "depends_on": ["src/includes/request_security.php", "src/includes/user_messages.php", "src/includes/setup.php"],
+      "reason": "post_confirmation_form escapes every dynamic HTML field via echoable; escaping the complete form would break its markup. Normal web execution enables HTML_OUTPUT."
+    },
+    {
+      "rule": "php.lang.security.injection.echoed-request.echoed-request",
+      "path": "src/category.php",
+      "line": 167,
+      "depends_on": ["src/includes/user_messages.php", "src/includes/setup.php"],
+      "reason": "echoable applies htmlspecialchars with ENT_QUOTES, ENT_SUBSTITUTE and ENT_HTML5 in HTML mode; CLI/test output is intentionally plain text."
+    },
+    {
+      "rule": "php.lang.security.injection.echoed-request.echoed-request",
+      "path": "src/process_page.php",
+      "line": 94,
+      "depends_on": ["src/includes/request_security.php", "src/includes/user_messages.php", "src/includes/setup.php"],
+      "reason": "The confirmation renderer escapes request-derived names and values, action, button and CSRF token before constructing HTML."
+    },
+    {
+      "rule": "php.lang.security.injection.echoed-request.echoed-request",
+      "path": "src/resume.php",
+      "line": 24,
+      "depends_on": ["src/includes/request_security.php", "src/includes/user_messages.php", "src/includes/setup.php"],
+      "reason": "The same escaping renderer handles the session-backed pending request. HTML-escaping the rendered form would break it."
+    },
+    {
+      "rule": "php.lang.security.injection.echoed-request.echoed-request",
+      "path": "src/gadgetapi.php",
+      "line": 72,
+      "depends_on": ["src/includes/setup.php", "src/includes/PublicConfig.php", "src/includes/GadgetApi.php"],
+      "reason": "The response is JSON encoded with JSON_THROW_ON_ERROR and served as application/json; HTML entity encoding would corrupt the API contract."
+    },
+    {
+      "rule": "php.lang.security.exec-use.exec-use",
+      "path": "src/includes/DeploymentGit.php",
+      "line": 46,
+      "depends_on": ["src/gitpull.php"],
+      "reason": "proc_open receives an argv array with fixed /usr/bin/git, not a shell string. The reviewed deployment caller uses fixed fetch/reset arguments and repository path after token authorization; subprocess environment is allowlisted. Re-review any new callers."
+    }
+  ]
+}
