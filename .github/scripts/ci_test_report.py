@@ -191,7 +191,7 @@ def write_report(junit: Path, coverage: Path, debug: Path, destination: Path, ve
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--php-version", required=True, choices=("8.4", "8.5"))
+    parser.add_argument("--php-version", required=True, choices=("8.4", "8.6"))
     parser.add_argument("--junit", type=Path, default=Path("junit.xml"))
     parser.add_argument("--coverage", type=Path, default=Path("coverage.xml"))
     parser.add_argument("--debug-log", type=Path, default=Path("DebugLog.txt"))

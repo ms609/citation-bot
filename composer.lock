@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "d5d62ed0886597542dfb1c7107256819",
+    "content-hash": "9afcd7ba4d0400c6ff2857008d3f8849",
     "packages": [
         {
             "name": "mediawiki/oauthclient",
@@ -8172,7 +8172,7 @@
     "prefer-stable": false,
     "prefer-lowest": false,
     "platform": {
-        "php": ">=8.4.27 <8.5 || >=8.5.12 <8.6"
+        "php": ">=8.4.27 <8.5 || >=8.6.0 <8.7"
     },
     "platform-dev": {},
     "plugin-api-version": "2.11.0"

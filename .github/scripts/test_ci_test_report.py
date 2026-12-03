@@ -1,5 +1,7 @@
 """Exercise safe XML parsing and redacted CI diagnostics without network access."""
 
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -105,12 +107,37 @@ class TestReportTests(unittest.TestCase):
         self.assertEqual(read_cases(self.junit), ([], "JUnit report could not be parsed."))
         self.assertEqual(coverage_metrics(self.coverage)[1:], ["Coverage metrics could not be parsed."])
 
+    def test_php86_cli_diagnostics(self):
+        self.junit.write_text(
+            '<testsuites><testcase classname="ExampleTest" name="test_ok"/></testsuites>',
+            encoding="utf-8",
+        )
+        output = self.root / "diagnostics"
+        subprocess.run(
+            [
+                sys.executable,
+                str(Path(__file__).with_name("ci_test_report.py")),
+                "--php-version",
+                "8.6",
+                "--junit",
+                str(self.junit),
+                "--coverage",
+                str(self.coverage),
+                "--debug-log",
+                str(self.debug),
+                "--output-dir",
+                str(output),
+            ],
+            check=True,
+        )
+        self.assertIn('name="PHP 8.6"', (output / "junit.xml").read_text(encoding="utf-8"))
+
     def test_rejected_junit_produces_only_safe_diagnostics(self):
         self.junit.write_text(
             '<!DOCTYPE testsuites [<!ENTITY x "PRIVATE_ENTITY">]><testsuites>&x;</testsuites>', encoding="utf-8"
         )
         output = self.root / "diagnostics"
-        write_report(self.junit, self.coverage, self.debug, output, "8.5")
+        write_report(self.junit, self.coverage, self.debug, output, "8.6")
         self.assertFalse((output / "junit.xml").exists())
         self.assertIn("JUnit report could not be parsed.", (output / "summary.md").read_text(encoding="utf-8"))
         self.assertEqual((output / "timings.txt").read_text(encoding="utf-8"), "")
