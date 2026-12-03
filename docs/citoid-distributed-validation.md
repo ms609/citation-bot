@@ -346,9 +346,9 @@ for the deployment sequence.
 A pull-request runner intentionally lacks production API secrets and configured
 live Citoid coordination. Live API integration tests may therefore skip on PRs;
 this is **not proof they passed**. Trusted push/scheduled jobs supply integration
-configuration. PHP 8.5 and cross-browser jobs are scheduled; the Chromium UI
+configuration. PHP 8.6 and cross-browser jobs are scheduled; the Chromium UI
 gate conditionally skips when relevant UI paths are unchanged. A green
-workflow may therefore contain skipped live integration, PHP 8.5 or browser
+workflow may therefore contain skipped live integration, PHP 8.6 or browser
 test jobs; inspect the individual job and test results before claiming they ran.
 
 CI now independently executes `tests/check_coverage.php` after the full suite
