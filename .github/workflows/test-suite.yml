@@ -119,7 +119,7 @@ jobs:
         -r .github/ci-xml-requirements.txt
 
     - name: Setup PHP and Composer
-      uses: ./.github/actions/setup-php-composer
+      uses: $/.github/actions/setup-php-composer
       with:
         php-version: '8.4'
         coverage: pcov
@@ -232,7 +232,7 @@ jobs:
         -r .github/ci-xml-requirements.txt
 
     - name: Setup PHP and Composer
-      uses: ./.github/actions/setup-php-composer
+      uses: $/.github/actions/setup-php-composer
       with:
         php-version: '8.6'
         coverage: pcov
