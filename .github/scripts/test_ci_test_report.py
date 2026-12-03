@@ -115,10 +115,18 @@ class TestReportTests(unittest.TestCase):
         output = self.root / "diagnostics"
         subprocess.run(
             [
-                sys.executable, str(Path(__file__).with_name("ci_test_report.py")),
-                "--php-version", "8.6", "--junit", str(self.junit),
-                "--coverage", str(self.coverage), "--debug-log", str(self.debug),
-                "--output-dir", str(output),
+                sys.executable,
+                str(Path(__file__).with_name("ci_test_report.py")),
+                "--php-version",
+                "8.6",
+                "--junit",
+                str(self.junit),
+                "--coverage",
+                str(self.coverage),
+                "--debug-log",
+                str(self.debug),
+                "--output-dir",
+                str(output),
             ],
             check=True,
         )
