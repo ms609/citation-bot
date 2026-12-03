@@ -44,6 +44,22 @@ class CoverageGapsTests(unittest.TestCase):
             )
             self.assertIn("DTD is not permitted", coverage_gaps(source, root))
 
+    def test_utf16_dtd_is_rejected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "coverage.xml"
+            source.write_text(
+                '<!DOCTYPE coverage [<!ENTITY x "EXPANSION">]><coverage>&x;</coverage>', encoding="utf-16"
+            )
+            self.assertIn("DTD is not permitted", coverage_gaps(source, root))
+
+    def test_utf16_without_dtd_is_accepted(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "coverage.xml"
+            source.write_text("<coverage><project/></coverage>", encoding="utf-16")
+            self.assertIn("No missed PHP source statements", coverage_gaps(source, root))
+
     def test_oversized_clover_is_rejected_without_parsing(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

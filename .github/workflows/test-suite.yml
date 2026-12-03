@@ -107,6 +107,17 @@ jobs:
       with:
         persist-credentials: false
 
+    - name: Set up Python for CI diagnostics
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: '3.13'
+
+    - name: Install CI XML parser
+      run: >-
+        python -m pip install --disable-pip-version-check
+        --require-hashes --no-cache-dir --only-binary=:all:
+        -r .github/ci-xml-requirements.txt
+
     - name: Setup PHP and Composer
       uses: $/.github/actions/setup-php-composer
       with:
@@ -208,6 +219,17 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
+
+    - name: Set up Python for CI diagnostics
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: '3.13'
+
+    - name: Install CI XML parser
+      run: >-
+        python -m pip install --disable-pip-version-check
+        --require-hashes --no-cache-dir --only-binary=:all:
+        -r .github/ci-xml-requirements.txt
 
     - name: Setup PHP and Composer
       uses: $/.github/actions/setup-php-composer

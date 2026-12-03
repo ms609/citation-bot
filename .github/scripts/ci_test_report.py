@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build safe test artifacts from ParaTest reports using the Python standard library.
+"""Build safe test artifacts from ParaTest reports with hardened XML parsing.
 
 Trusted CI runs contain API credentials. Do not publish raw DebugLog.txt,
 PHPUnit failure text, system-out/system-err, or arbitrary JUnit attributes: they
@@ -12,6 +12,9 @@ import math
 import re
 from pathlib import Path
 from xml.etree import ElementTree as ET
+
+from defusedxml import ElementTree as SafeET
+from defusedxml.common import DefusedXmlException
 
 SAFE_CLASS = re.compile(r"^[A-Za-z_][A-Za-z0-9_\\]*$")
 SAFE_METHOD = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)(?:$|\b)")
@@ -33,8 +36,8 @@ def read_cases(source: Path) -> tuple[list[tuple[str, str, float, str]], str]:
     if not source.is_file():
         return [], "JUnit report not found (test setup may have failed)."
     try:
-        root = ET.parse(source).getroot()
-    except (ET.ParseError, OSError, ValueError):
+        root = SafeET.parse(source, forbid_dtd=True).getroot()
+    except (ET.ParseError, DefusedXmlException, OSError, ValueError):
         return [], "JUnit report could not be parsed."
 
     cases = []
@@ -66,7 +69,7 @@ def coverage_metrics(source: Path) -> list[str]:
     try:
         # Clover project-level metrics normally appear before file-level metrics.
         with source.open("rb") as stream:
-            for _, element in ET.iterparse(stream, events=("start",)):
+            for _, element in SafeET.iterparse(stream, events=("start",), forbid_dtd=True):
                 if element.tag != "metrics" or "files" not in element.attrib:
                     continue
                 for quantity, covered in (
@@ -82,7 +85,7 @@ def coverage_metrics(source: Path) -> list[str]:
                         pct = (100.0 * passed / total) if total else 100.0
                         summary.append(f"{quantity}: {passed}/{total} ({pct:.1f}%).")
                 break
-    except (ET.ParseError, OSError, ValueError):
+    except (ET.ParseError, DefusedXmlException, OSError, ValueError):
         summary.append("Coverage metrics could not be parsed.")
     return summary
 
