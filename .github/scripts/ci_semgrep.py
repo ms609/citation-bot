@@ -117,6 +117,47 @@ KNOWN_DIAGNOSTIC_TYPES = frozenset(
 )
 
 
+# Scanner output is untrusted. Only bounded identifiers and relative paths are
+# suitable for public logs; never extract location information from free text.
+def safe_rule(rule):
+    return isinstance(rule, str) and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,255}", rule) is not None
+
+
+def safe_path(path):
+    return valid_path(path) and path != "." and re.fullmatch(r"[A-Za-z0-9_./-]{1,512}", path) is not None
+
+
+def safe_line(line):
+    return type(line) is int and 1 <= line <= 2**31 - 1
+
+
+def diagnostic_location(error, payload):
+    """Extract only structured CLI error metadata (never message or source text)."""
+    fields = []
+    rule = error.get("rule_id")
+    if rule is None and isinstance(payload, dict):
+        rule = payload.get("rule_id")
+    if safe_rule(rule):
+        fields.append(f"rule={rule}")
+    path = error.get("path")
+    if safe_path(path):
+        fields.append(f"path={path}")
+    spans = error.get("spans")
+    if isinstance(spans, list):
+        for span in spans[:10]:
+            if not isinstance(span, dict) or not safe_path(span.get("file")):
+                continue
+            start = span.get("start")
+            line = start.get("line") if isinstance(start, dict) else None
+            location = span["file"]
+            if safe_line(line):
+                location += f":{line}"
+            fields.append(f"span={location}")
+        if len(spans) > 10:
+            fields.append(f"additional spans={len(spans) - 10}")
+    return "; ".join(fields) or "rule/path unavailable"
+
+
 def diagnostic(error):
     """Return a safe description and whether this notice may be non-blocking."""
     if not isinstance(error, dict):
@@ -132,7 +173,7 @@ def diagnostic(error):
     if level not in ("error", "warn", "info"):
         level = "unknown level"
     if type(code) is not int or not 0 <= code <= 255:
-        return f"{level}: {kind} (invalid code)", False
+        return f"{level}: {kind} (invalid code); {diagnostic_location(error, payload)}", False
     # Incompatible registry rules are reported as informational version-gating
     # notices. Do not treat warnings as harmless: --strict makes them fatal.
     # No parse errors, timeouts, unknown types or malformed notices are allowed.
@@ -143,56 +184,89 @@ def diagnostic(error):
         and all(isinstance(payload.get(field), str) and payload[field] for field in ("rule_id", "this_version"))
         and any(isinstance(payload.get(field), str) and payload[field] for field in ("min_version", "max_version"))
     )
-    return f"{level}: {kind} (code {code})", allowed
+    return f"{level}: {kind} (code {code}); {diagnostic_location(error, payload)}", allowed
 
 
 def classify(report, reviews, returncode):
+    if type(returncode) is not int or not 0 <= returncode <= 255:
+        raise ValueError("Invalid Semgrep exit status")
+    print(f"Semgrep scanner exit status: {returncode}", file=sys.stderr)
     if not isinstance(report, dict) or not isinstance(report.get("errors"), list):
         raise ValueError("Invalid Semgrep report")
     diagnostics = [diagnostic(error) for error in report["errors"]]
-    # Never print message, long_msg, source spans, or other arbitrary scanner
-    # data: they may contain source snippets or credentials.
+    # Never print arbitrary scanner messages, source snippets or span contents.
     for description, allowed in diagnostics:
         disposition = "INFO (registry rule version mismatch)" if allowed else "BLOCKING SCANNER DIAGNOSTIC"
         print(f"{disposition}: {description}", file=sys.stderr)
-    if returncode not in (0, 1):
-        raise ValueError(f"Semgrep exited with scanner failure {returncode}")
     failures = sum(not allowed for _, allowed in diagnostics)
-    if failures:
-        raise ValueError(f"Semgrep reported {failures} blocking scanner diagnostic(s)")
+    print(f"Semgrep diagnostics: {failures} blocking, {len(diagnostics) - failures} informational", file=sys.stderr)
+
+    # A scanner failure must still fail CI, but any available findings are useful
+    # for debugging. Report them before enforcing the scanner exit conditions.
     results = report.get("results")
-    if not isinstance(results, list) or returncode != int(bool(results)):
-        raise ValueError("Semgrep exit status and results disagree")
+    if not isinstance(results, list):
+        raise ValueError("Invalid Semgrep results")
     reviewed, blocking = [], []
     remaining = dict(reviews)
+    malformed = 0
     for finding in results:
-        rule, path, line = finding["check_id"], finding["path"], finding["start"]["line"]
-        if not isinstance(rule, str) or not valid_path(path) or type(line) is not int or line < 1:
-            raise ValueError("Invalid Semgrep finding location")
+        if not isinstance(finding, dict) or not isinstance(finding.get("start"), dict):
+            malformed += 1
+            continue
+        rule, path, line = finding.get("check_id"), finding.get("path"), finding["start"].get("line")
+        if not safe_rule(rule) or not safe_path(path) or not safe_line(line):
+            malformed += 1
+            continue
         key = (rule, path, line)
         reason = remaining.pop(key, None)
         if reason is None:
             blocking.append(key)
         else:
             reviewed.append((key, reason))
+    # Review reasons remain in the policy file, not in the public diagnostic log.
+    for (rule, path, line), _ in reviewed:
+        print(f"REVIEWED FALSE POSITIVE: {path}:{line}: {rule}", file=sys.stderr)
+    for rule, path, line in blocking:
+        print(f"BLOCKING: {path}:{line}: {rule}", file=sys.stderr)
+    print(
+        f"Semgrep findings: {len(reviewed)} reviewed, {len(blocking)} blocking, {malformed} malformed",
+        file=sys.stderr,
+    )
+    if returncode not in (0, 1):
+        raise ValueError(f"Semgrep exited with scanner failure {returncode}")
+    if failures:
+        raise ValueError(f"Semgrep reported {failures} blocking scanner diagnostic(s)")
+    if malformed:
+        raise ValueError("Invalid Semgrep finding location")
+    if returncode != int(bool(results)):
+        raise ValueError("Semgrep exit status and results disagree")
     return reviewed, blocking
 
 
 def main():
+    if len(sys.argv) != 3:
+        print("Usage: ci_semgrep.py REPORT EXIT_STATUS", file=sys.stderr)
+        return 2
     try:
+        returncode = int(sys.argv[2])
+        if not 0 <= returncode <= 255:
+            raise ValueError("Invalid Semgrep exit status")
         reviews = reviewed_findings(json.loads(POLICY.read_text(encoding="utf-8")), ROOT)
-        if len(sys.argv) != 3:
-            raise ValueError("Usage: ci_semgrep.py REPORT EXIT_STATUS")
+    except (OSError, ValueError, KeyError, TypeError):
+        print("Semgrep review failed: invalid policy or exit status", file=sys.stderr)
+        return 2
+    try:
         report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-        reviewed, blocking = classify(report, reviews, int(sys.argv[2]))
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, ValueError):
+        print(f"Semgrep scanner exit status: {returncode}", file=sys.stderr)
+        print("Semgrep review failed: missing or invalid scanner JSON", file=sys.stderr)
+        return 2
+    try:
+        _, blocking = classify(report, reviews, returncode)
+    except ValueError as exc:
+        # classify raises only fixed messages and validated numeric counts/status.
         print(f"Semgrep review failed: {exc}", file=sys.stderr)
         return 2
-    for (rule, path, line), reason in reviewed:
-        print(f"REVIEWED FALSE POSITIVE: {path}:{line}: {rule}\n  {reason}")
-    for rule, path, line in blocking:
-        print(f"BLOCKING: {path}:{line}: {rule}")
-    print(f"Semgrep: {len(reviewed)} reviewed, {len(blocking)} blocking")
     return int(bool(blocking))
 
 
