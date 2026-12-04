@@ -3,6 +3,8 @@
 import contextlib
 import io
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -161,6 +163,130 @@ class SemgrepReviewTests(unittest.TestCase):
         for report, status in (({"results": [], "errors": []}, 1), ({"results": [finding()], "errors": []}, 0)):
             with self.assertRaises(ValueError):
                 classify(report, self.reviews(), status)
+
+    def test_internal_matching_error_reports_structured_metadata(self):
+        error = {
+            "code": 2,
+            "level": "warn",
+            "type": "Internal matching error",
+            "rule_id": RULE,
+            "path": PATH,
+            "spans": [{"file": PATH, "start": {"line": 10}, "source_hash": "PRIVATE_SOURCE"}],
+            "message": "PRIVATE_MESSAGE",
+            "long_msg": "PRIVATE_LONG_MESSAGE",
+            "short_msg": "PRIVATE_SHORT_MESSAGE",
+            "help": "PRIVATE_HELP",
+        }
+        description, allowed = diagnostic(error)
+        self.assertFalse(allowed)
+        self.assertIn(f"rule={RULE}", description)
+        self.assertIn(f"path={PATH}", description)
+        self.assertIn(f"span={PATH}:10", description)
+        self.assertNotIn("PRIVATE_", description)
+
+    def test_incompatible_rule_id_is_reported_from_tagged_payload(self):
+        description, allowed = diagnostic(self.incompatible_notice())
+        self.assertTrue(allowed)
+        self.assertIn("rule=example.rule", description)
+
+    def test_missing_or_unsafe_diagnostic_metadata_is_not_logged(self):
+        for value in (None, [], {}, "../PRIVATE_PATH", "/PRIVATE_PATH", "PRIVATE\n::error::INJECT", "x" * 513):
+            with self.subTest(value=value):
+                error = {
+                    "code": 2,
+                    "level": "warn",
+                    "type": "Internal matching error",
+                    "rule_id": value,
+                    "path": value,
+                    "spans": [None, {"file": value, "start": {"line": "PRIVATE_LINE"}}],
+                }
+                description, allowed = diagnostic(error)
+                self.assertFalse(allowed)
+                self.assertIn("rule/path unavailable", description)
+                self.assertNotIn("PRIVATE", description)
+                self.assertNotIn("::error::", description)
+
+    def test_span_line_and_list_are_bounded(self):
+        error = {
+            "code": 2,
+            "level": "warn",
+            "type": "Internal matching error",
+            "spans": [
+                {"file": PATH, "start": {"line": True}},
+                {"file": PATH, "start": {"line": 2**40}},
+                {"file": PATH, "start": {"line": 0}},
+                *[{"file": PATH, "start": {"line": 42}} for _ in range(8)],
+            ],
+        }
+        description, allowed = diagnostic(error)
+        self.assertFalse(allowed)
+        self.assertEqual(description.count("span="), 10)
+        self.assertIn("additional spans=1", description)
+        self.assertNotIn(":True", description)
+        self.assertNotIn(str(2**40), description)
+        self.assertNotIn(f"{PATH}:0", description)
+
+    def test_findings_are_reported_even_when_scanner_fails(self):
+        error = {"code": 2, "level": "warn", "type": "Internal matching error", "rule_id": RULE, "path": PATH}
+        for status, errors in ((1, [error]), (2, []), (2, [error])):
+            with self.subTest(status=status, errors=errors):
+                output = io.StringIO()
+                report = {"results": [finding(), finding(line=11)], "errors": errors}
+                with contextlib.redirect_stderr(output), self.assertRaises(ValueError):
+                    classify(report, self.reviews(), status)
+                self.assertIn(f"REVIEWED FALSE POSITIVE: {PATH}:10", output.getvalue())
+                self.assertIn(f"BLOCKING: {PATH}:11", output.getvalue())
+                self.assertIn("1 reviewed, 1 blocking, 0 malformed", output.getvalue())
+                self.assertIn(f"scanner exit status: {status}", output.getvalue())
+
+    def test_malformed_findings_do_not_hide_other_findings_or_echo_raw_values(self):
+        results = [
+            finding(path="src/PRIVATE\n::error::INJECT"),
+            None,
+            finding(rule="PRIVATE rule"),
+            finding(line=True),
+            finding(line=11),
+            finding(),
+        ]
+        output = io.StringIO()
+        with contextlib.redirect_stderr(output), self.assertRaises(ValueError):
+            classify({"results": results, "errors": []}, self.reviews(), 1)
+        self.assertIn("1 reviewed, 1 blocking, 4 malformed", output.getvalue())
+        self.assertNotIn("PRIVATE", output.getvalue())
+        self.assertNotIn("::error::", output.getvalue())
+
+    def test_cli_preserves_exit_codes_and_redacts_scanner_messages(self):
+        script = Path(__file__).with_name("ci_semgrep.py")
+        report_path = self.root / "report.json"
+        error = {"code": 2, "level": "warn", "type": "Internal matching error", "message": "PRIVATE_MESSAGE"}
+        for results, errors, status, expected in (
+            ([], [], 0, 0),
+            ([finding(rule="new.rule")], [], 1, 1),
+            ([finding(rule="new.rule")], [error], 1, 2),
+            ([], [], 2, 2),
+        ):
+            with self.subTest(status=status, errors=errors):
+                report_path.write_text(json.dumps({"results": results, "errors": errors}), encoding="utf-8")
+                proc = subprocess.run(
+                    [sys.executable, str(script), str(report_path), str(status)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(proc.returncode, expected, proc.stderr)
+                self.assertNotIn("PRIVATE_MESSAGE", proc.stderr)
+                self.assertIn("Semgrep findings:", proc.stderr)
+        report_path.write_text("PRIVATE_INVALID_JSON", encoding="utf-8")
+        proc = subprocess.run(
+            [sys.executable, str(script), str(report_path), "2"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 2)
+        self.assertNotIn("PRIVATE_INVALID_JSON", proc.stderr)
+        self.assertIn("missing or invalid scanner JSON", proc.stderr)
+        self.assertIn("scanner exit status: 2", proc.stderr)
 
 
 if __name__ == "__main__":
