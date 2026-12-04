@@ -45,12 +45,13 @@ jobs:
 
       - name: Check Trivy scan results existence
         if: ${{ always() }}
+        shell: bash
         run: |
-          if [ ! -f "${{ env.SARIF_FILE }}" ]; then
-            echo "Error: ${{ env.SARIF_FILE }} does not exist."
+          if [ ! -f "$SARIF_FILE" ]; then
+            echo "Error: $SARIF_FILE does not exist."
             exit 1
           fi
-          ls -lash ${{ env.SARIF_FILE }}
+          ls -lash -- "$SARIF_FILE"
 
       - name: Upload Trivy scan results to GitHub Security tab
         if: ${{ always() && hashFiles(env.SARIF_FILE) != '' }}
