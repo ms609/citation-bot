@@ -855,7 +855,8 @@ final class TemplatePart3Test extends testBaseClass {
     public function testCollapseRanges(): void {
         $text = '{{cite journal|pages=1233-1233|year=1999-1999}}';
         $prepared = $this->prepare_citation($text);
-        $this->assertSame('1233', $prepared->get2('pages'));
+        $this->assertSame('1233', $prepared->get2('page'));
+        $this->assertNull($prepared->get2('pages'));
         $this->assertSame('1999', $prepared->get2('year'));
     }
 
