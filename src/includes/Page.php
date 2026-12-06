@@ -73,6 +73,38 @@ function page_details_from_api_response(mixed $details): ?array {
     return [$my_details, (string) $read_at];
 }
 
+/**
+ * Template implementations can contain citations whose parameters are computed
+ * at transclusion time. Do not try to normalize sufficiently complex ones.
+ */
+function page_has_substantial_template_magic(string $title, string $text, ?int $namespace): bool {
+    // Prefer the API namespace, including on wikis with localized namespace names.
+    if ($namespace !== null ? $namespace !== 10 : preg_match('~^Template\s*:~i', $title) !== 1) {
+        return false;
+    }
+
+    $text = remove_comments($text);
+    foreach ([...Nowiki::REGEXP, ...Chemistry::REGEXP, ...Mathematics::REGEXP,
+        ...Musicscores::REGEXP, ...Preformated::REGEXP, ...SyntaxHighlight::REGEXP,
+        ...SourceCode::REGEXP] as $pattern) {
+        $text = safe_preg_replace($pattern, ' ', $text);
+    }
+
+    // Count openings, not closing braces or tags. Ordinary transclusions and
+    // escaped pipes do not contribute to the score.
+    $minimum_constructs = 3;
+    $count = preg_match_all(
+        '~\{\{\{|\{\{\s*(?:#[a-z][a-z0-9_-]*\s*:|' .
+        '(?:subst|safesubst|msgnw|int|lc|lcfirst|uc|ucfirst|formatnum|padleft|padright|plural|gender|grammar|urlencode|anchorencode|fullurl|localurl|filepath|ns|nse|#tag)\s*:|' .
+        '(?:(?:FULL|BASE|SUB|ROOT|TALK|SUBJECT|ARTICLE)?PAGENAMEE?|NAMESPACEE?|NAMESPACENUMBER|' .
+        '(?:CURRENT|LOCAL)(?:YEAR|MONTH|MONTH1|MONTHNAME|MONTHABBREV|DAY|DAY2|DOW|DAYNAME|TIME|HOUR|WEEK|TIMESTAMP)|' .
+        'REVISION(?:ID|DAY|DAY2|MONTH|MONTH1|YEAR|TIMESTAMP|USER)|SITENAME|SERVER|SERVERNAME|CONTENTLANGUAGE)\s*(?=[}:|]))|' .
+        '<(?:includeonly|onlyinclude)\s*>~i',
+        $text
+    );
+    return $count === false || $count >= $minimum_constructs;
+}
+
 class Page {
     protected string $text = '';
     protected string $title = '';
@@ -173,6 +205,11 @@ class Page {
             return false;
         }
         $this->start_text = $this->text;
+        $namespace = $details->ns ?? null;
+        if (page_has_substantial_template_magic($this->title, $this->text, is_int($namespace) ? $namespace : null)) {
+            report_warning('Page contains substantial template programming syntax. Skipping.');
+            return false;
+        }
         $this->set_date_pattern();
         $this->set_name_list_style();
         $this->set_page_display_authors();
