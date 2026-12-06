@@ -1478,6 +1478,14 @@ final class Template
         return false;
     }
 
+    /** Collapse only ranges whose two ASCII numeric endpoints are identical. */
+    private static function collapse_single_page_range(string $value): string {
+        if (preg_match('~\A([0-9]+)\h*(?:--?|[–—‒‐‑]|&ndash;|&mdash;|&#8211;|&#8212;|&#x2013;|&#x2014;)\h*\1\z~u', $value, $matches) === 1) {
+            return $matches[1];
+        }
+        return $value;
+    }
+
     /**
      * Adds a parameter to a template if the parameter and its equivalents are blank.
      * $api (string) specifies the API route by which a parameter was found; this will log the
@@ -2663,6 +2671,11 @@ final class Template
 
             case "page":
             case "pages":
+                // A provider may describe a one-page article as 123-123.
+                // Normalize before range detection and before rejecting bad single-page values.
+                // Otherwise a correct |page=123 can be replaced by |pages=123-123
+                // and only later collapsed to |pages=123.
+                $value = self::collapse_single_page_range($value);
                 if (in_array($value, BAD_NEW_PAGES, true)) {
                     return false;
                 }
@@ -7843,6 +7856,23 @@ final class Template
                     if (preg_match('~^pp?\. ([0-9\-–\s\,]+)$~u', $value, $matches)) {
                         $value = $matches[1];
                         $this->set($param, $value);
+                    }
+                    if ($param === 'page' || $param === 'pages') {
+                        $single_page = self::collapse_single_page_range($value);
+                        if ($single_page !== $value) {
+                            // Only rename a plural parameter when actually collapsing a range.
+                            // Existing bare numeric pages= values may be intentional article locators.
+                            // Never rename onto an existing locator, including a blank or protected one.
+                            if ($param === 'pages' &&
+                                !$this->has_but_maybe_blank('page') && !$this->has_but_maybe_blank('p') &&
+                                !$this->has_but_maybe_blank('pp') && !$this->has_but_maybe_blank('at') &&
+                                !$this->has_but_maybe_blank('article-number')) {
+                                $this->rename('pages', 'page', $single_page);
+                                return;
+                            }
+                            $value = $single_page;
+                            $this->set($param, $value);
+                        }
                     }
                     if (!preg_match("~^[A-Za-z ]+\-~", $value) && preg_match(REGEXP_TO_EN_DASH, $value) && can_safely_modify_dashes($value) && $pmatch[1] !== 'page') {
                         $this->mod_dashes = true;
