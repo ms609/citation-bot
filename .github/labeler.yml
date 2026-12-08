@@ -44,6 +44,7 @@ infrastructure:
       - src/includes/WikitextWorkBudget.php
       - src/includes/RequestRateLimit.php
       - src/authenticate.php
+      - tools/update_statistics.php
       - toolforge.yaml
 
 entrypoints:
@@ -60,7 +61,6 @@ entrypoints:
       - src/assets/*
       - src/robots.txt
       - src/.user.ini
-      - src/update_statistics.php
       - src/resume.php
       - src/reset_big_run_state.php
 

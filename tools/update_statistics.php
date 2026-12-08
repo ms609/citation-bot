@@ -2,18 +2,18 @@
 
 declare(strict_types=1);
 
-if (file_exists(dirname(__DIR__) . '/env.php')) {
-    /** @psalm-suppress MissingFile */
-    include_once dirname(__DIR__) . '/env.php';
-}
-require_once __DIR__ . '/includes/setup.php';
-
-set_time_limit(120);
-
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);
     exit(0);
 }
+
+if (file_exists(dirname(__DIR__) . '/env.php')) {
+    /** @psalm-suppress MissingFile */
+    include_once dirname(__DIR__) . '/env.php';
+}
+require_once dirname(__DIR__) . '/src/includes/setup.php';
+
+set_time_limit(120);
 
 // CLI options
 $dry_run = false;
@@ -40,7 +40,7 @@ foreach ($argv ?? [] as $arg) {
             $stats_page = $val;
         }
     } elseif ($arg === '--help' || $arg === '-h') {
-        echo "Usage: php src/update_statistics.php [--dry-run] [--hours=N] [--user=NAME] [--page=Title]\n";
+        echo "Usage: php tools/update_statistics.php [--dry-run] [--hours=N] [--user=NAME] [--page=Title]\n";
         echo "  --dry-run   Do not write to wiki, just print wikitext and counts\n";
         echo "  --hours=N   Window in hours (default 24, max 168)\n";
         echo "  --user=NAME User to query (default Citation_bot)\n";

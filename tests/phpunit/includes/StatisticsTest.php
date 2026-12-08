@@ -196,7 +196,7 @@ uopz_set_return(WikipediaBot::class, 'fetch', static function (array $request) u
 uopz_set_return('bot_curl_exec_withFalse', static function (): never {
     throw new LogicException('Unexpected network request');
 }, true);
-require $argv[1] . '/src/update_statistics.php';
+require $argv[1] . '/tools/update_statistics.php';
 PHP;
 
         $process = proc_open( // phpcs:ignore Generic.PHP.ForbiddenFunctions.Found

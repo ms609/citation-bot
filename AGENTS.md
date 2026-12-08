@@ -230,6 +230,11 @@ webservice stop
 webservice --backend=kubernetes php8.4 start
 ```
 
+The daily statistics job runs `tools/update_statistics.php` from outside the
+web tree. When deploying the relocation, ensure the old job is not running,
+then reload the deployed `toolforge.yaml` with `toolforge jobs load toolforge.yaml`
+and verify with `toolforge jobs list`. A Git pull alone does not update jobs.
+
 ### Command Line Usage
 
 ```bash
@@ -367,7 +372,6 @@ The gadget MUST:
 │   ├── kill_big_job.php        # Kill large batch jobs
 │   ├── gitpull.php             # Password-protected deployment/update endpoint
 │   ├── reset_big_run_state.php # Authenticated big-run state recovery endpoint
-│   ├── update_statistics.php   # Daily cron to update User:Citation bot/statistics
 │   └── includes/
 │       ├── setup.php           # Bootstrap configuration
 │       ├── constants.php       # Application constants
@@ -432,6 +436,7 @@ The gadget MUST:
 ├── tools/cs1_harness.php                # CS1 conformance regression gate
 ├── tools/fuzz_citations.php              # Offline citation parser fuzz harness
 ├── tools/reset_big_run_state.php        # Operator recovery for shared big-run admission state
+├── tools/update_statistics.php         # CLI-only daily statistics job
 ├── tools/cleanup-citoid-pending.php     # Offline cleanup of stale Citoid pending writes
 ├── tools/verify-citoid-shared-flock.php # Offline cross-host flock smoke check for the Citoid mutex
 ├── docs/citoid-*.md                     # Citoid rate-limit locking and distributed deployment validation
@@ -552,7 +557,7 @@ php vendor/bin/phpcs
 php src/process_page.php "Wikipedia:Sandbox" --savetofiles
 
 # Update statistics page (dry-run)
-php src/update_statistics.php --dry-run
+php tools/update_statistics.php --dry-run
 
 # Update dependencies
 composer update

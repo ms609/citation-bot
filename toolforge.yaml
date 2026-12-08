@@ -9,7 +9,7 @@
 
 - name: update-statistics
   image: php8.4
-  command: php /data/project/citations/git_repo/src/update_statistics.php
+  command: php /data/project/citations/git_repo/tools/update_statistics.php
   schedule: "5 0 * * *"
   retry: 0
 
