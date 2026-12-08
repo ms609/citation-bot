@@ -1490,8 +1490,10 @@ final class Template
      * Adds a parameter to a template if the parameter and its equivalents are blank.
      * $api (string) specifies the API route by which a parameter was found; this will log the
      * parameter so it is not used to trigger a new search via the same API.
+     * $verified_publisher_location allows a verified publication place for a matching cited publisher.
      */
-    public function add_if_new(string $param_name, string $value, string $api = '', bool $literal_author = false, bool $verified_title = false): bool {
+    public function add_if_new(string $param_name, string $value, string $api = '', bool $literal_author = false,
+        bool $verified_title = false, bool $verified_publisher_location = false): bool {
         // Clean up weird stuff from CrossRef etc.
         // U+200B can mark a word boundary in Thai and must remain invisible.
         $value = safe_preg_replace('~[\x{2000}-\x{200A}\x{00A0}\x{202F}\x{205F}\x{3000}]~u', ' ', $value); // Non-standard spaces
@@ -3329,7 +3331,7 @@ final class Template
                 return false;
 
             case 'location':
-                if ($this->had_initial_publisher) {
+                if ($this->had_initial_publisher && !$verified_publisher_location) {
                     return false;
                 }
                 if ($this->blank($param_name)) {

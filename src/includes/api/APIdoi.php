@@ -74,7 +74,8 @@ function expand_by_doi(Template $template, bool $force = false): void {
     $is_spie_doi = str_starts_with(mb_strtolower($doi), '10.1117/12.');
     $check_spie_book = $is_spie_doi && $template->wikiname() === 'cite book' &&
         ($template->blank('series') || $template->blank('publisher'));
-    if ($expand || $check_spie_book) {
+    $check_book_chapter = $doi !== '' && crossref_book_chapter_needs_metadata($template);
+    if ($expand || $check_spie_book || $check_book_chapter) {
         $crossRef = query_crossref($doi);
         if ($crossRef) {
             if (!crossref_openurl_doi_agrees($crossRef, $doi)) {
@@ -222,6 +223,11 @@ function expand_by_doi(Template $template, bool $force = false): void {
                     return;
                 }
                 $springer_verified = true;
+            }
+            if (!$expand && !$check_spie_book) {
+                // A complete citation only requested the missing book fields.
+                enrich_crossref_book_chapter($template, $doi, $crossRefNewAPI, $crossRef);
+                return;
             }
             if (rfc_number_from_doi($doi) !== '') {
                 if ($rest_response === null || !rfc_crossref_identity_agrees($template, $doi, $crossRef, $crossRefNewAPI)) {
@@ -477,6 +483,7 @@ function expand_by_doi(Template $template, bool $force = false): void {
                     }
                 }
             }
+            enrich_crossref_book_chapter($template, $doi, $crossRefNewAPI, $crossRef);
             // A verified Springer edition pair does not identify an ISBN to insert.
             if (!$springer_verified || count($crossRef->isbn) === 1) {
                 $template->add_if_new('isbn', $crossref_isbn, 'crossref');
@@ -516,13 +523,130 @@ function expand_by_doi(Template $template, bool $force = false): void {
                     $template->add_if_new("article-number", $article_number);
                 }
             }
-        } elseif ($expand) {
-            report_info("No CrossRef record found for doi '" . echoable($doi) . "'");
-            expand_doi_with_dx($template, $doi);
+        } else {
+            if ($check_book_chapter && !$is_acm_doi && $template->get_without_comments_and_placeholders('isbn') !== '') {
+                // With a cited ISBN, REST can independently verify an ordinary chapter.
+                $chapter = query_crossref_newapi($doi);
+                if ($chapter !== null && springer_rest_series($chapter->{'container-title'} ?? null) === '') {
+                    enrich_crossref_book_chapter($template, $doi, $chapter);
+                }
+            }
+            if ($expand) {
+                report_info("No CrossRef record found for doi '" . echoable($doi) . "'");
+                expand_doi_with_dx($template, $doi);
+            }
         }
     }
     spie_add_verified_volume_editors($template, $doi, $spie_volume_title);
     return;
+}
+
+function crossref_book_chapter_missing_editors(Template $template): bool {
+    return !$template->had_initial_editor() && !$template->has_any_editor_parameter() &&
+        !$template->has_any_editor_link_or_mask_parameter();
+}
+
+function crossref_book_chapter_needs_metadata(Template $template): bool {
+    return $template->wikiname() === 'cite book' && $template->has('title') && $template->has('chapter') &&
+        ($template->blank('publisher') || $template->blank(LOCATIONS_AND_SUCH) ||
+            crossref_book_chapter_missing_editors($template));
+}
+
+/** Match a single deposited title, allowing straight and typographic apostrophes. */
+function crossref_book_chapter_title_matches(string $cited, mixed $titles): bool {
+    return is_array($titles) && count($titles) === 1 && is_string($titles[0] ?? null) &&
+        crossref_proceedings_titles_match(str_replace('’', "'", $cited), str_replace('’', "'", $titles[0]));
+}
+
+/** Fill missing book fields from a chapter that agrees with the existing citation. */
+function enrich_crossref_book_chapter(Template $template, string $doi, object $chapter, ?SimpleXMLElement $openurl = null): void {
+    if (!crossref_book_chapter_needs_metadata($template) || ($chapter->type ?? null) !== 'book-chapter' ||
+        !is_string($chapter->DOI ?? null) || !doi_metadata_identifiers_match($chapter->DOI, $doi) ||
+        !crossref_book_chapter_title_matches($template->get_without_comments_and_placeholders('chapter'), $chapter->title ?? null) ||
+        !crossref_book_chapter_title_matches($template->get_without_comments_and_placeholders('title'), $chapter->{'container-title'} ?? null) ||
+        !$template->blank_other_than_comments(array_diff(CHAPTER_ALIASES_AND_SCRIPT, ['chapter'])) ||
+        !$template->blank_other_than_comments(array_diff(ISBN_ALIASES, ['isbn'])) ||
+        !crossref_citation_urls_agree($template, $doi)) {
+        return;
+    }
+    if ($openurl !== null) {
+        $deposited_titles = [
+            [(string) ($openurl->article_title ?? ''), $chapter->title ?? null],
+            [(string) ($openurl->volume_title ?? ''), $chapter->{'container-title'} ?? null],
+        ];
+        foreach ($deposited_titles as [$openurl_title, $rest_titles]) {
+            if (mb_trim($openurl_title) !== '' && !crossref_book_chapter_title_matches($openurl_title, $rest_titles)) {
+                return;
+            }
+        }
+    }
+    $isbn = $template->get_without_comments_and_placeholders('isbn');
+    if (($isbn !== '' && !isset($chapter->ISBN)) || !crossref_proceedings_isbn_evidence_agrees($isbn, $chapter)) {
+        return;
+    }
+    $publisher = is_string($chapter->publisher ?? null) ? mb_trim($chapter->publisher) : '';
+    $cited_publisher = $template->get_without_comments_and_placeholders('publisher');
+    if ($template->blank(LOCATIONS_AND_SUCH) && is_string($chapter->{'publisher-location'} ?? null)) {
+        // The publisher importer shortens Springer imprints to "Springer".
+        $publisher_matches = $publisher !== '' && (str_i_same($cited_publisher, $publisher) ||
+            (str_i_same($cited_publisher, 'Springer') && str_starts_with(mb_strtolower($publisher), 'springer ')));
+        if (!$template->has('publisher') || $publisher_matches) {
+            $template->add_if_new('location', $chapter->{'publisher-location'}, 'crossref', verified_publisher_location: $publisher_matches);
+        }
+    }
+    if ($template->blank('publisher') && $publisher !== '') {
+        $template->add_if_new('publisher', $publisher, 'crossref');
+    }
+    if (crossref_book_chapter_missing_editors($template)) {
+        add_crossref_parent_book_editors($template, $doi, $chapter, $isbn);
+    }
+}
+
+/** Follow only an explicit, unambiguous Crossref link to the parent volume. */
+function add_crossref_parent_book_editors(Template $template, string $doi, object $chapter, string $isbn): void {
+    $relations = $chapter->relation->{'is-part-of'} ?? null;
+    if (!is_array($relations) || count($relations) !== 1 || !is_object($relations[0] ?? null) ||
+        ($relations[0]->{'id-type'} ?? null) !== 'doi' || !is_string($relations[0]->id ?? null) ||
+        !is_array($chapter->ISBN ?? null) || $chapter->ISBN === []) {
+        return;
+    }
+    $parent_doi = citation_link_doi($relations[0]->id) ?? $relations[0]->id;
+    if (!is_string($parent_doi) || !doi_valid($parent_doi) || doi_metadata_identifiers_match($parent_doi, $doi)) {
+        return;
+    }
+    $parent = query_crossref_newapi($parent_doi);
+    if ($parent === null || !is_string($parent->DOI ?? null) || !doi_metadata_identifiers_match($parent->DOI, $parent_doi) ||
+        !in_array($parent->type ?? null, ['book', 'edited-book', 'monograph', 'reference-book', 'proceedings'], true) ||
+        !crossref_book_chapter_title_matches($template->get_without_comments_and_placeholders('title'), $parent->title ?? null) ||
+        !is_array($parent->ISBN ?? null) || !crossref_proceedings_isbn_evidence_agrees($isbn, $parent) ||
+        array_intersect(array_map('crossref_proceedings_isbn_key', $chapter->ISBN),
+            array_map('crossref_proceedings_isbn_key', $parent->ISBN)) === []) {
+        return;
+    }
+    $editors = $parent->editor ?? null;
+    if (!is_array($editors) || !array_is_list($editors) || count($editors) > 30) {
+        return;
+    }
+    $fields = [];
+    foreach ($editors as $index => $editor) {
+        if (!is_object($editor) || !is_string($editor->family ?? null) ||
+            !is_string($editor->given ?? '') || !is_string($editor->suffix ?? '')) {
+            return;
+        }
+        // Preserve the spelling in the volume record, including internal capitals.
+        $family = clean_up_last_names(decode_name_entities($editor->family));
+        $given = clean_up_first_names(decode_name_entities($editor->given ?? ''));
+        $suffix = clean_up_last_names(decode_name_entities($editor->suffix ?? ''));
+        if ($family === '' || in_array(mb_strtolower(mb_trim($given . ' ' . $family)), BAD_AUTHORS, true)) {
+            return;
+        }
+        $number = (string) ($index + 1);
+        $fields['editor-last' . $number] = mb_trim($family . ' ' . $suffix);
+        if ($given !== '') {
+            $fields['editor-first' . $number] = $given;
+        }
+    }
+    $template->add_editor_fields_atomically($fields, 'crossref');
 }
 
 /** Fetch the Unixref representation; OpenURL and REST omit the as-published designator. */
@@ -2048,7 +2172,10 @@ function process_doi_json(Template $template, string $doi, array $json): void {
             }
         }
     }
-    if (isset($json['editor']) && is_array($json['editor']) && $template->wikiname() !== 'cite journal') {
+    // A chapter may already have a complete roster from its verified parent volume.
+    $is_book_chapter_citation = $template->wikiname() === 'cite book' && $template->has('chapter');
+    if (isset($json['editor']) && is_array($json['editor']) && $template->wikiname() !== 'cite journal' &&
+        (!$is_book_chapter_citation || crossref_book_chapter_missing_editors($template))) {
         $i = 0;
         foreach ($json['editor'] as $auth) {
             if (!is_array($auth)) {
@@ -2314,10 +2441,13 @@ function query_crossref_newapi(string $doi): ?object {
     unset(  $result->reference, $result->assertion, $result->{'reference-count'},
             $result->deposited, $result->link, $result->{'update-policy'}, $result->{'is-referenced-by-count'},
             $result->member, $result->score, $result->prefix, $result->source,
-            $result->abstract, $result->URL, $result->relation, $result->{'content-domain'},
+            $result->abstract, $result->URL, $result->{'content-domain'},
             $result->{'short-container-title'}, $result->license,
             $result->indexed, $result->{'references-count'}, $result->resource,
             $result->subject, $result->language);
+    if (($result->type ?? null) !== 'book-chapter') {
+        unset($result->relation);
+    }
 
     if (get_object_vars($result) === []) {
         return null;
