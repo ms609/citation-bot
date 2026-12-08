@@ -443,16 +443,16 @@ final class SecurityEdgeCaseTest extends PHPUnit\Framework\TestCase {
         }
 
         foreach ([
-            'index.php',
-            'process_page.php',
-            'authenticate.php',
-            'kill_big_job.php',
-            'update_statistics.php',
-            'gitpull.php',
-            'reset_big_run_state.php',
+            'src/index.php',
+            'src/process_page.php',
+            'src/authenticate.php',
+            'src/kill_big_job.php',
+            'tools/update_statistics.php',
+            'src/gitpull.php',
+            'src/reset_big_run_state.php',
         ] as $entry_point) {
             $source = file_get_contents(
-                $source_root . DIRECTORY_SEPARATOR . $entry_point
+                $repository_root . DIRECTORY_SEPARATOR . $entry_point
             );
             $this->assertIsString($source);
             if (!is_string($source)) {
@@ -486,6 +486,31 @@ final class SecurityEdgeCaseTest extends PHPUnit\Framework\TestCase {
         $this->assertStringContainsString(
             "dirname(__DIR__) . '/env.php'",
             $harness
+        );
+    }
+
+    public function testStatisticsJobRejectsWebRequestsBeforeBootstrap(): void {
+        $repository_root = dirname(__DIR__, 3);
+        $this->assertFileDoesNotExist($repository_root . '/src/update_statistics.php');
+        $source = file_get_contents($repository_root . '/tools/update_statistics.php');
+        $this->assertIsString($source);
+        if (!is_string($source)) {
+            throw new RuntimeException('Unable to read statistics job.');
+        }
+        $guard = <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit(0);
+}
+PHP;
+        $this->assertStringStartsWith($guard, $source);
+        $this->assertStringContainsString(
+            "require_once dirname(__DIR__) . '/src/includes/setup.php';",
+            $source
         );
     }
 

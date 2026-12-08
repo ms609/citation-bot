@@ -298,7 +298,10 @@ Operational/support endpoints:
 - `src/gitpull.php`: password-protected deployment/update endpoint
 - `src/kill_big_job.php`: lets users kill their own long-running batch jobs
 - `src/reset_big_run_state.php`: authenticated manual recovery for shared big-run admission state
-- `src/update_statistics.php`: daily cron to update `User:Citation bot/statistics`
+
+CLI-only operational tools (outside the `src/` web tree):
+
+- `tools/update_statistics.php`: daily scheduled job to update `User:Citation bot/statistics`
 
 Includes (under `src/includes/`):
 
@@ -376,6 +379,14 @@ deployments to exit. Apply the update from the shell, remove
 processes use different lock files during this transition.
 
 When upgrading from a build that locks `big-run.json` directly to the permanent `big-run.lock` backend, perform a **drained deployment**. Stop the web service and wait for all old php-cgi requests to exit, update the code while the service is stopped, remove the old `big-run.json` snapshot from the configured rate-limit state directory, then restart the web service. Do not use the live `gitpull.php` endpoint for this one-time lock-protocol transition: old and new requests otherwise coordinate on different lock objects. Once every worker is running the new protocol, normal deployments may resume.
+
+The statistics job is CLI-only and lives in `tools/update_statistics.php`.
+When deploying its relocation, ensure the old scheduled job is not running,
+deploy the code, and reload the Toolforge job configuration from the repository
+root with `toolforge jobs load toolforge.yaml`. A Git pull alone does not update
+registered jobs. Verify the new command with `toolforge jobs list`.
+To preview the statistics without editing Wikipedia, run
+`php tools/update_statistics.php --dry-run`.
 
 To run the bot as a webservice from WM Toolforge:
 
