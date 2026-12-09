@@ -167,6 +167,42 @@ final class CitoidOfflineCoverageTest extends testBaseClass {
         $this->assertContains('Please verify', ZOTERO_BAD_TITLES);
     }
 
+    /** Geographic access restrictions are not bibliographic titles. */
+    public function testGeographicRestrictionTitleIsNotAdded(): void {
+        $citation = '{{cite web|url=https://example.test/offline}}';
+        $this->assertContains('no access outside uk', ALWAYS_BAD_TITLES);
+        $this->assertContains('no access outside uk', BAD_TITLES);
+        $this->assertContains('No access outside UK', ZOTERO_BAD_TITLES);
+        foreach (['No access outside UK', 'NO ACCESS OUTSIDE UK', 'no access outside uk'] as $title) {
+            $template = $this->make_citation($citation);
+            $this->assertFalse($template->add_if_new('title', $title));
+            $this->assertNull($template->get2('title'));
+        }
+        foreach (['No access outside UK', 'NO ACCESS OUTSIDE UK', 'no access outside uk', 'No access outside UK | Channel 5'] as $title) {
+            $template = $this->make_citation($citation);
+            Zotero::process_zotero_response(
+                json_encode([['title' => $title, 'itemType' => 'webpage']], JSON_THROW_ON_ERROR),
+                $template,
+                'https://example.test/offline',
+                0, false, true, true
+            );
+            $this->assertSame($citation, $template->parsed_text(), $title);
+        }
+    }
+
+    /** A legitimate title about licensing must still be accepted. */
+    public function testGeographicLicensingTitleIsAccepted(): void {
+        $title = 'Geographic restrictions and licensing in the United Kingdom';
+        $template = $this->make_citation('{{cite web|url=https://example.test/offline}}');
+        Zotero::process_zotero_response(
+            json_encode([['title' => $title, 'itemType' => 'webpage']], JSON_THROW_ON_ERROR),
+            $template,
+            'https://example.test/offline',
+            0, false, true, true
+        );
+        $this->assertSame($title, $template->get2('title'));
+    }
+
     /** Verify response canonicalization without copying tainted raw bytes to a citation. */
     public function testCitoidRawResponseHandlingOfInvalidUtf8(): void {
         $trim = new ReflectionMethod(Zotero::class, 'trim_raw_response');

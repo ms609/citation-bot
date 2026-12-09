@@ -13343,6 +13343,7 @@ const ALWAYS_BAD_TITLES = [
     'dpg media privacy gate',
     'how to access research remotely',
     'log in - proquest',
+    'no access outside uk',
     'page not found',
     'please verify',
     'pressreader.com - connecting people through news.',
@@ -13524,6 +13525,77 @@ const BAD_TITLES = [
     'one moment, please',
 ];
 
+/**
+ * Exact, case-insensitive web interstitial titles. Use only on newly fetched
+ * web metadata; these are not instructions to delete existing citation titles.
+ */
+const WEB_INTERSTITIAL_TITLES = [
+    // Geographic restrictions
+    'no access outside the uk',
+    'bbc iplayer only works in the uk',
+    'this content is not available in your country',
+    'this content is not available in your region',
+    'this content is not available in your location',
+    'this content is not available in your territory',
+    'this content is not available outside the uk',
+    'this content is unavailable in your region',
+    'this programme is not available in your country',
+    'this programme is not available in your location',
+    'this service is not available in your country',
+    'this video is not available in your country',
+    'this video is not available in your territory',
+    'this video is unavailable in your location',
+    'the uploader has not made this video available in your country',
+    'this content is not available on this country domain due to a legal complaint',
+    // Firewall and browser challenges
+    'attention required! | cloudflare',
+    'just a moment...',
+    'just a moment…',
+    'sorry, you have been blocked',
+    'your access to this site has been limited by the site owner',
+    'access denied - sucuri website firewall',
+    'access denied - godaddy website firewall',
+    'access denied · viettel waf',
+    'request rejected by xvarnish-waf',
+    'checking if the site connection is secure',
+    'please enable javascript and cookies to continue',
+    'please verify that you are not a robot',
+    'verify you are a human',
+    'your request has been blocked',
+    'error 1015: you are being rate limited',
+    'error 1020: access denied',
+    // Consent and authentication
+    'before you continue to google',
+    'before you continue to youtube',
+    'please enable cookies to continue',
+    'cookies are required to access this site',
+    'your browser does not accept cookies',
+    'you need to enable javascript to run this app',
+    'please enable javascript to view this website',
+    'your browser is no longer supported',
+    'please log in to continue',
+    'please sign in to continue',
+    'sign in to access this article',
+    'log in through your institution',
+    'sign in via your institution',
+    'register to continue reading',
+    'subscribe to continue reading',
+    'this article is for subscribers only',
+    'you do not have access to this article',
+    // Hosting and unavailable resources
+    'cpanel default web page',
+    'apache2 ubuntu default page',
+    'apache http server test page',
+    'plesk default page',
+    'this domain has been suspended',
+    'this website is currently unavailable',
+    'this website is under maintenance',
+    'the requested url was not found on this server',
+    'the page you requested could not be found',
+    'the requested resource is no longer available',
+    'the specified article could not be found',
+];
+
 /** These are case-insensitive sub-strings used to reject new data */
 const ZOTERO_BAD_TITLES = [
     ' has expired',
@@ -13613,6 +13685,7 @@ const ZOTERO_BAD_TITLES = [
     'MR: Matches for:',
     'na een 404',
     'National Center for Biotechnology Information',
+    'No access outside UK',
     'no document found',
     'not longer available',
     'OpenId transaction in progress',

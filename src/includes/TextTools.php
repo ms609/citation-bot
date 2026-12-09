@@ -2194,6 +2194,12 @@ function is_generic_title(string $value): bool {
     return false;
 }
 
+/** Match a complete fetched web title, not a phrase inside a real title. */
+function is_web_interstitial_title(string $value): bool {
+    $value = html_entity_decode($value, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8');
+    return in_array(mb_strtolower(mb_trim($value)), WEB_INTERSTITIAL_TITLES, true);
+}
+
 /**
  * True when a value contains an unexpanded CMS placeholder token such as
  * Drupal's [node:title] or [site:name].  These appear verbatim in <title>
