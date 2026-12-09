@@ -2552,6 +2552,102 @@ final class DoiTest extends testBaseClass {
         ];
     }
 
+    /** @return array<string, array{string, string, string, string, string, string}> */
+    public static function spieReportedBookCases(): array {
+        return [
+            'Wiaux' => ['10.1117/12.2501872', '10809', 'International Conference on Extreme Ultraviolet Lithography 2018',
+                'Mask 3D effects experimental measurements with NA 0.55 anamorphic imaging (Conference Presentation)', '2018', '9781510622135'],
+            'Lin' => ['10.1117/12.2584288', '11609', 'Extreme Ultraviolet (EUV) Lithography XII',
+                'Optimization of the EUV contact layer process for 7nm FPGA production', '2021', '9781510640511'],
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private static function spieSingleTitleStubs(string $doi, string $volume, string $title, string $paper, string $year,
+        string $page = ''): array {
+        $resource = 'https://www.spiedigitallibrary.org/conference-proceedings-of-spie/' .
+            $volume . '/' . mb_substr($doi, mb_strlen('10.1117/12.')) . '/paper-title/' . $doi . '.full';
+        // These Crossref deposits have one container title and no volume field in REST.
+        $rest = (object) [
+            'DOI' => $doi, 'type' => 'proceedings-article', 'title' => [$paper], 'container-title' => [$title],
+            'publisher' => 'SPIE', 'resource' => (object) ['primary' => (object) ['URL' => $resource]],
+        ];
+        $openurl = new SimpleXMLElement('<query><doi>' . $doi . '</doi><article_title>' .
+            htmlspecialchars($paper, ENT_XML1) . '</article_title><volume_title>' . htmlspecialchars($title, ENT_XML1) .
+            '</volume_title><year>' . $year . '</year><first_page>' . $page . '</first_page></query>');
+        return ['doi_works' => true, 'doi_active' => true, 'query_crossref' => $openurl, 'query_crossref_newapi' => $rest];
+    }
+
+    #[DataProvider('spieReportedBookCases')]
+    public function testSpieEnrichesReportedBooks(string $doi, string $volume, string $title, string $paper, string $year, string $isbn): void {
+        $stubs = self::spieSingleTitleStubs($doi, $volume, $title, $paper, $year);
+        $this->with_function_stubs($stubs, function () use ($doi, $volume, $title, $paper, $year, $isbn): void {
+            $book = '{{cite book|title=' . $title . '|chapter=' . $paper . '|doi=' . $doi . '|year=' . $year .
+                '|isbn=' . $isbn . '|last1=First|last2=Second|display-authors=1|editor-last=Existing|page=31';
+            foreach (['', '|volume=' . $volume, '|series=Proceedings of SPIE|publisher=SPIE'] as $fields) {
+                $template = $this->make_citation($book . $fields . '}}');
+                $this->assertFalse($template->incomplete());
+                expand_by_doi($template);
+                $template->final_tidy();
+
+                $this->assertSame($volume, $template->get('volume'));
+                $this->assertSame('Proceedings of SPIE', $template->get('series'));
+                $this->assertSame('SPIE', $template->get('publisher'));
+                $this->assertSame('31', $template->get('page'));
+                $this->assertSame('Existing', $template->get('editor-last'));
+                $again = $this->make_citation($template->parsed_text());
+                expand_by_doi($again);
+                $again->final_tidy();
+                $this->assertSame($template->parsed_text(), $again->parsed_text());
+            }
+        });
+    }
+
+    public function testSpieSingleTitleBookRejectsConflictingEvidence(): void {
+        [$doi, $volume, $title, $paper, $year, $isbn] = self::spieReportedBookCases()['Wiaux'];
+        $book = '{{cite book|title=' . $title . '|chapter=' . $paper . '|doi=' . $doi . '|year=' . $year .
+            '|isbn=' . $isbn . '|last1=First|last2=Second|display-authors=1';
+        $original = self::spieSingleTitleStubs($doi, $volume, $title, $paper, $year);
+        $rest = $original['query_crossref_newapi'];
+        $openurl = self::spieSingleTitleStubs($doi, $volume, $title, $paper, $year)['query_crossref'];
+        $openurl->addChild('volume', '11609');
+
+        $cases = [
+            [$book, ['query_crossref' => $openurl]],
+            [$book, ['query_crossref_newapi' => (object) [...(array) $rest, 'resource' => null]]],
+            [$book, ['query_crossref_newapi' => (object) [...(array) $rest, 'resource' => (object) [
+                'primary' => (object) ['URL' => str_replace($doi . '.full', '10.1117/12.2584288.full', $rest->resource->primary->URL)],
+            ]]]],
+            [$book . '|volume=11609', []],
+            [str_replace($paper, 'A different paper', $book), []],
+            [str_replace($title, 'A different volume title', $book), []],
+        ];
+        foreach ($cases as [$citation, $overrides]) {
+            $this->with_function_stubs(array_replace($original, $overrides), function () use ($citation): void {
+                $template = $this->make_citation($citation . '}}');
+                $before = $template->parsed_text();
+                expand_by_doi($template);
+                $this->assertSame($before, $template->parsed_text());
+            });
+        }
+    }
+
+    public function testSpieCompleteBookUsesSingleTitleRecordIfOpenUrlIsUnavailable(): void {
+        [$doi, $volume, $title, $paper, $year, $isbn] = self::spieReportedBookCases()['Wiaux'];
+        $stubs = self::spieSingleTitleStubs($doi, $volume, $title, $paper, $year);
+        $stubs['query_crossref'] = null;
+        $this->with_function_stubs($stubs, function () use ($doi, $volume, $title, $paper, $year, $isbn): void {
+            $template = $this->make_citation('{{cite book|title=' . $title . '|chapter=' . $paper . '|doi=' . $doi .
+                '|year=' . $year . '|isbn=' . $isbn . '|last1=First|last2=Second|display-authors=1}}');
+            $this->assertFalse($template->incomplete());
+            expand_by_doi($template);
+
+            $this->assertSame($volume, $template->get('volume'));
+            $this->assertSame('Proceedings of SPIE', $template->get('series'));
+            $this->assertSame('SPIE', $template->get('publisher'));
+        });
+    }
+
     private const string WISE_PAPER = 'Preliminary design of the Wide-field Infrared Survey Explorer (WISE)';
     private const string WISE_VOLUME = 'UV/Optical/IR Space Telescopes: Innovative Technologies and Concepts II';
     private const string WISE_JOURNAL = 'Uv/Optical/Ir Space Telescopes: Innovative Technologies and Concepts II';
