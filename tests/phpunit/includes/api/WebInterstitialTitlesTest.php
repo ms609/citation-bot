@@ -42,7 +42,7 @@ final class WebInterstitialTitlesTest extends testBaseClass {
         $url = 'https://example.test/offline';
         foreach ([
             'Understanding why this content is not available in your country',
-            'How to fix error 1020: access denied',
+            'How to fix error 1020: Access denied',
             'The meaning of before you continue to Google',
         ] as $title) {
             $this->assertFalse(is_web_interstitial_title($title));
