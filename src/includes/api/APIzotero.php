@@ -1406,6 +1406,7 @@ final class Zotero {
         unset($result->version);
         unset($result->accessDate);
         unset($result->libraryCatalog);
+        $result_url = $result->url ?? null;
         unset($result->url);
         unset($result->identifiers->url);
         unset($result->tags);
@@ -1939,6 +1940,15 @@ final class Zotero {
         if ($require_title_match && str_i_same(mb_trim($template->get('journal')), 'JSTOR')) {
             $template->forget('journal');
         }
+        $preserve_spie_locator = ($result->itemType ?? null) === 'conferencePaper' &&
+            is_string($result->DOI ?? null) &&
+            doi_metadata_identifiers_match($result->DOI, $template->get_without_comments_and_placeholders('doi')) &&
+            spie_use_provider_locator(
+                $template, $result->DOI, $result->publisher ?? null, $result_url,
+                is_string($result->title ?? null) ? $result->title : '',
+                is_string($result->proceedingsTitle ?? null) ? $result->proceedingsTitle : '',
+                $result->volume ?? null, $result->pages ?? null
+            );
         if ($template->has('title')) {
             if (isset($result->title) && titles_are_similar($template->get('title'), (string) $result->title)) {
                 unset($result->title);
@@ -1975,7 +1985,7 @@ final class Zotero {
             }
             unset($the_issue);
         }
-        if (isset($result->pages)) {
+        if (!$preserve_spie_locator && isset($result->pages)) {
             $pos_pages = (string) $result->pages;
             if (preg_match('~\p{Nd}~u', $pos_pages) && !preg_match('~\p{Nd}+\.\p{Nd}+.\p{Nd}+~u', $pos_pages)) { // At least one number but not a dotted number from medRxiv
                 $pos_pages = safe_preg_replace('~σελ\.?\s*|pages?\s*:?\s*~iu', ' ', $pos_pages);

@@ -2648,6 +2648,174 @@ final class DoiTest extends testBaseClass {
         });
     }
 
+    /** @return array<string, array{string, string, string, string, string, string, string}> */
+    public static function spieCitationIdentifierCases(): array {
+        $reported = self::spieReportedBookCases();
+        $title = 'Extreme Ultraviolet (EUV) Lithography IX';
+        return [
+            'conference presentation' => [...array_slice($reported['Wiaux'], 0, 5), '45', '1080913'],
+            'conference paper' => [...array_slice($reported['Lin'], 0, 5), '31', '116090V'],
+            'iN7 paper' => ['10.1117/12.2299389', '10583', $title,
+                'Electrical comparison of iN7 EUV hybrid and EUV single patterning BEOL metal layers', '2018', '26', '105830U'],
+            'stochastic effects' => ['10.1117/12.2300541', '10583', $title,
+                'Stochastic effects in EUV lithography', '2018', '53', '105831K'],
+            'all-numeric' => ['10.1117/12.2299648', '10583', $title,
+                'Attenuated PSM for EUV: Can they mitigate 3D mask effects?', '2018', '35', '1058312'],
+        ];
+    }
+
+    private static function spieUnixrefComponent(string $doi, string $volume, string $cid, string $id = '9876543210'): string {
+        $component_doi = $doi . '.' . $id;
+        return '<component parent_relation="isPartOf"><doi_data><doi>' . $component_doi . '</doi><resource>' .
+            'https://www.spiedigitallibrary.org/conference-presentations/' . $volume . '/' . $cid . '/paper-title/' .
+            $component_doi . '</resource></doi_data></component>';
+    }
+
+    private static function spieUnixrefFixture(string $doi, string $volume, string $title, string $paper, string $components): SimpleXMLElement {
+        $rest = self::spieSingleTitleStubs($doi, $volume, $title, $paper, '')['query_crossref_newapi'];
+        return new SimpleXMLElement(
+            '<doi_records><doi_record><crossref><conference><proceedings_metadata><proceedings_title>' .
+            htmlspecialchars($title, ENT_XML1) . '</proceedings_title><publisher><publisher_name>SPIE</publisher_name></publisher>' .
+            '</proceedings_metadata><conference_paper><titles><title>' . htmlspecialchars($paper, ENT_XML1) . '</title></titles>' .
+            '<doi_data><doi>' . $doi . '</doi><resource>' . $rest->resource->primary->URL . '</resource></doi_data>' .
+            '<component_list>' . $components . '</component_list></conference_paper></conference></crossref></doi_record></doi_records>'
+        );
+    }
+
+    #[DataProvider('spieCitationIdentifierCases')]
+    public function testSpieLocatorUsesRegisteredCid(
+        string $doi, string $volume, string $title, string $paper, string $year, string $page, string $cid
+    ): void {
+        $stubs = self::spieSingleTitleStubs($doi, $volume, $title, $paper, $year, $page);
+        $stubs['query_crossref_newapi']->{'article-number'} = $page;
+        $stubs['query_crossref_unixref'] = self::spieUnixrefFixture($doi, $volume, $title, $paper, self::spieUnixrefComponent($doi, $volume, $cid));
+        $stubs['bot_curl_exec'] = '';
+        $this->with_function_stubs($stubs, function () use ($doi, $volume, $title, $paper, $year, $cid): void {
+            $book = '{{cite book|title=' . $title . '|chapter=' . $paper . '|doi=' . $doi . '|year=' . $year .
+                '|isbn=9781510616585|last1=First|last2=Second|display-authors=1|volume=' . $volume .
+                '|publisher=SPIE|series=Proceedings of SPIE}}';
+            foreach (['{{cite journal|doi=' . $doi . '}}', $book] as $input) {
+                $template = $this->process_citation($input);
+                $this->assertSame('cite book', $template->wikiname());
+                $this->assertSame($cid, $template->get('page'));
+                $this->assertSame('', $template->get('pages'));
+                $this->assertSame('', $template->get('article-number'));
+                $this->assertSame($volume, $template->get('volume'));
+                $again = $this->process_citation($template->parsed_text());
+                $this->assertSame($template->parsed_text(), $again->parsed_text());
+            }
+        });
+    }
+
+    public function testSpieLocatorPreservesCitedPagesAndDeclinesConflictingComponents(): void {
+        [$doi, $volume, $title, $paper, $year, $page, $cid] = self::spieCitationIdentifierCases()['conference paper'];
+        $book = '{{cite book|title=' . $title . '|chapter=' . $paper . '|doi=' . $doi;
+        $valid = self::spieUnixrefComponent($doi, $volume, $cid);
+        $stubs = self::spieSingleTitleStubs($doi, $volume, $title, $paper, $year, $page);
+        $stubs['query_crossref_newapi']->{'article-number'} = $page;
+        $stubs['query_crossref_unixref'] = self::spieUnixrefFixture($doi, $volume, $title, $paper, $valid);
+        $this->with_function_stubs($stubs, function () use ($book, $cid): void {
+            foreach (['page' => $cid, 'pages' => '12–15', 'at' => 'See Figure 2', 'p' => '31',
+                'article-number' => $cid] as $field => $value) {
+                $template = $this->make_citation($book . '|' . $field . '=' . $value . '}}');
+                expand_by_doi($template);
+                $this->assertSame($value, $template->get($field));
+                if ($field !== 'page') {
+                    $this->assertSame('', $template->get('page'));
+                }
+            }
+            $template = $this->make_citation($book . '|page=<!-- keep blank -->}}');
+            expand_by_doi($template);
+            $this->assertSame('<!-- keep blank -->', $template->get('page'));
+            $this->assertSame('', $template->get('article-number'));
+        });
+        $other = [
+            '',
+            self::spieUnixrefComponent($doi, '10583', '1058312'),
+            self::spieUnixrefComponent('10.1117/12.2501872', $volume, $cid),
+            $valid . self::spieUnixrefComponent($doi, $volume, '116090W', '9876543211'),
+        ];
+        foreach ($other as $components) {
+            $stubs['query_crossref_unixref'] = self::spieUnixrefFixture($doi, $volume, $title, $paper, $components);
+            $this->with_function_stubs($stubs, function () use ($book): void {
+                $template = $this->make_citation($book . '}}');
+                expand_by_doi($template);
+                $this->assertTrue($template->blank(['page', 'pages', 'article-number']));
+            });
+        }
+        foreach ([null, new SimpleXMLElement('<doi_records><doi_record><crossref><conference/></crossref></doi_record></doi_records>')] as $invalid) {
+            $stubs['query_crossref_unixref'] = $invalid;
+            $this->with_function_stubs($stubs, function () use ($book): void {
+                $template = $this->make_citation($book . '}}');
+                expand_by_doi($template);
+                $this->assertTrue($template->blank(['page', 'pages', 'article-number']));
+            });
+        }
+        $older_volume = '9650';
+        $older_cid = '965001';
+        $older_xml = self::spieUnixrefFixture($doi, $older_volume, $title, $paper, self::spieUnixrefComponent($doi, $older_volume, $older_cid));
+        $this->assertSame($older_cid, spie_unixref_citation_identifier($older_xml, $doi, $paper, $title, (int) $older_volume));
+    }
+
+    /** @return array<string, array{string, string, string, string, string, string, string}> */
+    public static function spieExternalPaginationCases(): array {
+        return array_intersect_key(self::spieCitationIdentifierCases(), ['conference presentation' => true, 'conference paper' => true]);
+    }
+
+    #[DataProvider('spieExternalPaginationCases')]
+    public function testSpieLocatorIsPreferredToNegotiatedAndCitoidPages(
+        string $doi, string $volume, string $title, string $paper, string $year, string $page, string $cid
+    ): void {
+        $stubs = self::spieSingleTitleStubs($doi, $volume, $title, $paper, $year, $page);
+        $resource = $stubs['query_crossref_newapi']->resource->primary->URL;
+        $stubs['query_crossref_unixref'] = self::spieUnixrefFixture($doi, $volume, $title, $paper, self::spieUnixrefComponent($doi, $volume, $cid));
+        $stubs['bot_curl_exec'] = '';
+        $this->with_function_stubs($stubs, function () use ($resource, $doi, $volume, $title, $paper, $page, $cid): void {
+            $citation = '{{cite book|title=' . $title . '|chapter=' . $paper . '|doi=' . $doi . '|volume=' . $volume;
+            $negotiated = ['DOI' => $doi, 'type' => 'proceedings-article', 'title' => $paper, 'container-title' => $title,
+                'publisher' => 'SPIE', 'resource' => ['primary' => ['URL' => $resource]], 'page' => $page];
+            $new = $this->make_citation($citation . '}}');
+            process_doi_json($new, $doi, $negotiated);
+            $this->assertSame($cid, $new->get('page'));
+            $existing = $this->make_citation($citation . '|pages=10–15}}');
+            process_doi_json($existing, $doi, $negotiated);
+            $this->assertSame('10–15', $existing->get('pages'));
+            $this->assertSame('', $existing->get('page'));
+
+            $citoid = json_encode([['DOI' => $doi, 'itemType' => 'conferencePaper', 'title' => $paper, 'proceedingsTitle' => $title,
+                'publisher' => 'SPIE', 'url' => $resource, 'pages' => $page]], JSON_THROW_ON_ERROR);
+            $this->assertTrue(uopz_set_return(Zotero::class, 'zotero_request', $citoid));
+            try {
+                $new = $this->make_citation($citation . '}}');
+                Zotero::expand_by_zotero($new, 'https://doi.org/' . $doi, true, allow_non_profoundly_incomplete: true);
+                $this->assertSame($cid, $new->get('page'));
+                $existing = $this->make_citation($citation . '|page=' . $cid . '}}');
+                Zotero::expand_by_zotero($existing, 'https://doi.org/' . $doi, true, allow_non_profoundly_incomplete: true);
+                $this->assertSame($cid, $existing->get('page'));
+                $this->assertSame('', $existing->get('pages'));
+            } finally {
+                $this->assertTrue(uopz_unset_return(Zotero::class, 'zotero_request'));
+            }
+        });
+    }
+
+    public function testSpieLocatorKeepsLegacyPagination(): void {
+        $doi = '10.1117/12.535829';
+        $paper = 'Characterization of ACLV for advanced technology nodes using scatterometer-based lens fingerprinting technique';
+        $title = 'Optical Microlithography XVII';
+        $stubs = self::spieSingleTitleStubs($doi, '5377', $title, $paper, '2004', '581');
+        $stubs['query_crossref_newapi']->{'container-title'} = ['SPIE Proceedings', $title];
+        $stubs['query_crossref_newapi']->resource->primary->URL = 'http://proceedings.spiedigitallibrary.org/proceeding.aspx?doi=' . $doi;
+        $stubs['query_crossref_unixref'] = static function (): never {
+            self::fail('A legacy SPIE proceedings deposit should keep its pagination without a CID request.');
+        };
+        $this->with_function_stubs($stubs, function () use ($doi, $title, $paper): void {
+            $template = $this->make_citation('{{cite book|title=' . $title . '|chapter=' . $paper . '|doi=' . $doi . '}}');
+            expand_by_doi($template);
+            $this->assertSame('581', $template->get('page'));
+        });
+    }
+
     private const string WISE_PAPER = 'Preliminary design of the Wide-field Infrared Survey Explorer (WISE)';
     private const string WISE_VOLUME = 'UV/Optical/IR Space Telescopes: Innovative Technologies and Concepts II';
     private const string WISE_JOURNAL = 'Uv/Optical/Ir Space Telescopes: Innovative Technologies and Concepts II';
