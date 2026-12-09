@@ -1962,7 +1962,7 @@ function spie_unixref_citation_identifier(?SimpleXMLElement $xml, string $doi, s
     $conference = $xml->doi_record->crossref->conference;
     $proceedings = $conference->proceedings_metadata ?? $conference->proceedings_series_metadata ?? null;
     $record = $conference->conference_paper ?? null;
-    if ($record === null || $proceedings === null || count($record) !== 1 ||
+    if (!$record instanceof SimpleXMLElement || $proceedings === null || $record->count() !== 1 ||
         count($conference->proceedings_metadata ?? []) + count($conference->proceedings_series_metadata ?? []) !== 1 ||
         count($record->titles ?? []) !== 1 || count($record->doi_data ?? []) !== 1 || count($record->doi_data->doi ?? []) !== 1 ||
         count($record->doi_data->resource ?? []) !== 1 || count($record->titles->title ?? []) !== 1 ||
