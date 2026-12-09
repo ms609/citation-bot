@@ -1281,6 +1281,11 @@ final class Zotero {
                 $result->title = $result->nameOfAct;
             }
         }
+        // Reject interstitials before any response-derived citation changes.
+        if (isset($result->title) && is_web_interstitial_title($result->title)) {
+            report_info('Received web interstitial title for URL ' . echoable($url));
+            return;
+        }
         if ($require_title_match && !self::response_title_matches_template($result, $template)) {
             report_info("Citoid/Zotero title did not match existing citation for URL " . echoable($url));
             return;
