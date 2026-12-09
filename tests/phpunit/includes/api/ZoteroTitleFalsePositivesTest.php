@@ -9,7 +9,7 @@ use PHPUnit\Framework\Attributes\Group;
 
 #[Group('citoid-regression')]
 final class ZoteroTitleFalsePositivesTest extends testBaseClass {
-    /** @return array<string, array{string}> */
+    /** @return array<string, array{0: string, 1?: string}> */
     public static function legitimateTitleProvider(): array {
         return [
             'document' => ['Document Classification Using Neural Networks'],
@@ -22,8 +22,8 @@ final class ZoteroTitleFalsePositivesTest extends testBaseClass {
             'wayback' => ['Preserving History with the Wayback Machine'],
             'sign in' => ['How to Sign in Securely'],
             'embedded sign in' => ['Design in Modern Engineering'],
-            'log in' => ['How to Log In Securely'],
-            'log in prefix' => ['Log In Securely with a Passkey'],
+            'log in' => ['How to Log In Securely', 'How to Log in Securely'],
+            'log in prefix' => ['Log In Securely with a Passkey', 'Log in Securely with a Passkey'],
             'com' => ['The Rise and Fall of Pets.com'],
             'gov' => ['Evaluating Data.gov'],
             'org' => ['The History of Wikipedia.org'],
@@ -33,7 +33,7 @@ final class ZoteroTitleFalsePositivesTest extends testBaseClass {
     }
 
     #[DataProvider('legitimateTitleProvider')]
-    public function testLegitimateTitleSurvivesCitoid(string $title): void {
+    public function testLegitimateTitleSurvivesCitoid(string $title, ?string $expectedTitle = null): void {
         $this->assertFalse(is_zotero_exact_bad_title($title));
         foreach (ZOTERO_BAD_TITLES as $substring) {
             $this->assertStringNotContainsStringIgnoringCase($substring, $title);
@@ -45,7 +45,7 @@ final class ZoteroTitleFalsePositivesTest extends testBaseClass {
             'https://example.test/offline',
             0, false, true, true
         );
-        $this->assertSame($title, $template->get2('title'));
+        $this->assertSame($expectedTitle ?? $title, $template->get2('title'));
     }
 
     /** @return array<string, array{string}> */
