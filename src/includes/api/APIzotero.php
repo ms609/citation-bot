@@ -1286,6 +1286,14 @@ final class Zotero {
             return;
         }
 
+        // Check each title independently, before adding any response metadata.
+        foreach (['title', 'bookTitle'] as $field) {
+            if (isset($result->{$field}) && is_zotero_exact_bad_title($result->{$field})) {
+                report_info('Received invalid title data for URL ' . echoable($url));
+                return;
+            }
+        }
+
         self::apply_verified_cnn_byline($template, $result, $url);
 
         // CORE aggregates repository records; journalArticle alone is not reliable.

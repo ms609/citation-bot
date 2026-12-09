@@ -2208,6 +2208,17 @@ function has_unexpanded_cms_token(string $value): bool {
     return preg_match('~\[[\w\-.]+(?::[\w\-.]+)+\]~u', $value) === 1;
 }
 
+/** Reject ambiguous metadata titles only when the complete value is a placeholder. */
+function is_zotero_exact_bad_title(string $value): bool {
+    $value = mb_strtolower(mb_trim(html_entity_decode($value, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8')));
+    if (in_array($value, ZOTERO_BAD_TITLES_EXACT, true)) {
+        return true;
+    }
+    // Keep rejecting bare .com/.gov/.org hosts and URL-shaped host/path values,
+    // but do not reject a publication merely for mentioning a domain name.
+    return preg_match('~\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:com|gov|org)(?::[0-9]{1,5})?(?:[/?#]\S*)?\z~', $value) === 1;
+}
+
 /**
  * True when a value is a structurally valid URL for CS1 (error 40,
  * "Check |url= value"): no whitespace/control characters, a proper scheme

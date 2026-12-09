@@ -847,7 +847,7 @@ function expand_templates_from_archives(array &$templates): void { // This is do
                             mb_stripos($title, 'archive') === false &&
                             mb_stripos($title, 'wayback') === false
                             ) {
-                            $good_title = true;
+                            $good_title = !is_zotero_exact_bad_title($title);
                             if (in_array(mb_strtolower($title), BAD_ACCEPTED_MANUSCRIPT_TITLES, true) ||
                                 in_array(mb_strtolower($title), IN_PRESS_ALIASES, true)) {
                                 $good_title = false;
