@@ -73,7 +73,7 @@ function expand_by_doi(Template $template, bool $force = false): void {
     $is_acm_doi = mb_stripos($doi, '10.1145/') === 0;
     $is_spie_doi = str_starts_with(mb_strtolower($doi), '10.1117/12.');
     $check_spie_book = $is_spie_doi && $template->wikiname() === 'cite book' &&
-        ($template->blank('series') || $template->blank('publisher'));
+        ($template->blank('series') || $template->blank('publisher') || $template->blank('volume'));
     $check_book_chapter = $doi !== '' && crossref_book_chapter_needs_metadata($template);
     if ($expand || $check_spie_book || $check_book_chapter) {
         $crossRef = query_crossref($doi);
@@ -237,44 +237,26 @@ function expand_by_doi(Template $template, bool $force = false): void {
                 $report_title = crossref_openurl_report_title($crossRef);
             }
             $crossref_type = $crossRefNewAPI->type ?? '';
-            $container_titles = $crossRefNewAPI->{'container-title'} ?? null;
             $paper_titles = $crossRefNewAPI->title ?? null;
             $rest_paper_title = is_array($paper_titles) && count($paper_titles) === 1 && is_string($paper_titles[0] ?? null) ?
                 $paper_titles[0] : '';
-            $is_spie_proceedings = $is_spie_doi && $crossref_type === 'proceedings-article' &&
-                str_i_same($crossref_rest_doi, $doi) && is_array($container_titles) &&
-                ($container_titles[0] ?? null) === 'SPIE Proceedings';
-            $record_volume_title = $spie_volume_title;
+            $spie_record = $is_spie_doi ? spie_proceedings_record($doi, $crossRefNewAPI, $crossRef, $spie_volume_title) : null;
             $crossref_volume = (string) $crossRef->volume;
+            $record_volume = null;
             $converted_proceedings_journal = false;
-            if ($is_spie_proceedings) {
-                if (is_string($container_titles[1] ?? null) && mb_trim($container_titles[1]) !== '') {
-                    $record_volume_title = $container_titles[1];
-                }
-                $rest_volume_value = $crossRefNewAPI->volume ?? null;
-                $rest_volume = is_int($rest_volume_value) || is_string($rest_volume_value) ?
-                    parse_decimal_integer((string) $rest_volume_value) : null;
-                $openurl_volume = parse_decimal_integer($crossref_volume);
-                if ($rest_volume !== null && $rest_volume > 0 && $openurl_volume !== null && $openurl_volume > 0 &&
-                    $rest_volume !== $openurl_volume) {
-                    report_warning('SPIE proceedings Crossref REST volume ' . (string) $rest_volume . ' conflicts with OpenURL volume ' .
-                        (string) $openurl_volume . ' for doi:' . doi_link($doi));
+            if ($spie_record !== null) {
+                $record_volume_title = $spie_record['title'];
+                $record_volume = spie_proceedings_volume($template, $doi, $crossRefNewAPI, $crossRef, $spie_record['resource_volume']);
+                if ($record_volume === false) {
                     return;
                 }
-                $record_volume = $rest_volume !== null && $rest_volume > 0 ? $rest_volume : $openurl_volume;
                 $crossref_volume = (string) $record_volume;
                 $citation_volume = parse_decimal_integer($template->get_without_comments_and_placeholders('volume'));
-                if ($record_volume !== null && $record_volume > 0 && $citation_volume !== null &&
-                    $citation_volume > 0 && $record_volume !== $citation_volume) {
-                    report_warning('SPIE proceedings volume ' . (string) $record_volume . ' conflicts with citation volume ' .
-                        (string) $citation_volume . ' for doi:' . doi_link($doi));
-                    return;
-                }
                 if ($template->wikiname() === 'cite journal' && $template->has('title') && $template->has('journal')) {
                     if (
                         ($template->get_without_comments_and_placeholders('volume') !== '' &&
                             ($record_volume === null || $record_volume <= 0 || $citation_volume !== $record_volume)) ||
-                        !convert_spie_proceedings_journal($template, unwrap_spie_paper_title($rest_paper_title), $record_volume_title)
+                        !convert_spie_proceedings_journal($template, $spie_record['paper'], $record_volume_title)
                     ) {
                         return;
                     }
@@ -282,8 +264,10 @@ function expand_by_doi(Template $template, bool $force = false): void {
                 }
             }
             if (!$expand) {
-                if ($is_spie_proceedings) {
-                    add_spie_proceedings_book_fields($template, $record_volume_title, $crossRefNewAPI->publisher ?? null);
+                if ($spie_record !== null && spie_book_titles_match($template, $spie_record['paper'], $spie_record['title'])) {
+                    add_spie_proceedings_book_fields(
+                        $template, $spie_record['title'], $crossRefNewAPI->publisher ?? null, $record_volume
+                    );
                 }
                 spie_add_verified_volume_editors($template, $doi);
                 return;
@@ -436,9 +420,12 @@ function expand_by_doi(Template $template, bool $force = false): void {
                     $template->add_if_new('title', restore_italics((string) $crossRef->article_title), 'crossref');
                 }
             }
-            if ($is_spie_proceedings && ($template->wikiname() === 'cite book' ||
-                ($work_aliases_are_blank && $template->has('chapter')))) {
-                add_spie_proceedings_book_fields($template, $record_volume_title, $crossRefNewAPI->publisher ?? null);
+            $spie_book_fields = $spie_record !== null && ($template->wikiname() === 'cite book' ||
+                ($work_aliases_are_blank && $template->has('chapter')));
+            if ($spie_record !== null && $spie_book_fields) {
+                add_spie_proceedings_book_fields(
+                    $template, $spie_record['title'], $crossRefNewAPI->publisher ?? null, $record_volume
+                );
             } elseif ($springer_verified) {
                 // Both original evidence and the resulting chapter/book titles must agree.
                 enrich_springer_lecture_notes($template, $doi, $crossRef, $crossRefNewAPI);
@@ -490,7 +477,7 @@ function expand_by_doi(Template $template, bool $force = false): void {
             }
             $template->add_if_new('journal', $journal_title); // add_if_new will format the title
             $crossref_volume_number = parse_decimal_integer_prefix($crossref_volume);
-            if ($crossref_volume_number !== null && $crossref_volume_number > 0) {
+            if (!$spie_book_fields && $crossref_volume_number !== null && $crossref_volume_number > 0) {
                 $template->add_if_new('volume', $crossref_volume, 'crossref');
             }
             $crossref_issue = $converted_proceedings_journal ? '' : (string) $crossRef->issue;
@@ -524,9 +511,20 @@ function expand_by_doi(Template $template, bool $force = false): void {
                 }
             }
         } else {
+            $rest = null;
+            if ($check_spie_book && !$expand && ($rest = query_crossref_newapi($doi)) !== null) {
+                $spie_record = spie_proceedings_record($doi, $rest);
+                if ($spie_record !== null && spie_book_titles_match($template, $spie_record['paper'], $spie_record['title'])) {
+                    $record_volume = spie_proceedings_volume($template, $doi, $rest, null, $spie_record['resource_volume']);
+                    if ($record_volume !== false) {
+                        add_spie_proceedings_book_fields($template, $spie_record['title'], $rest->publisher ?? null, $record_volume);
+                    }
+                    return;
+                }
+            }
             if ($check_book_chapter && !$is_acm_doi && $template->get_without_comments_and_placeholders('isbn') !== '') {
                 // With a cited ISBN, REST can independently verify an ordinary chapter.
-                $chapter = query_crossref_newapi($doi);
+                $chapter = $check_spie_book && !$expand ? $rest : query_crossref_newapi($doi);
                 if ($chapter !== null && springer_rest_series($chapter->{'container-title'} ?? null) === '') {
                     enrich_crossref_book_chapter($template, $doi, $chapter);
                 }
@@ -1795,6 +1793,97 @@ function unwrap_spie_paper_title(string $title): string {
     return safe_preg_replace('~\A<title>\s*(.*?)\s*</title>\z~isu', '$1', $title);
 }
 
+/** Read the volume from SPIE's proceedings resource for the exact paper DOI. */
+function spie_primary_resource_volume(string $doi, mixed $url): ?int {
+    if (!is_string($url) || preg_match('~\A10\.1117/12\.([0-9]+)\z~i', $doi, $paper) !== 1) {
+        return null;
+    }
+    $doi_path = preg_quote($doi, '~');
+    $pattern = '~\Ahttps://(?:www\.)?spiedigitallibrary\.org/conference-proceedings-of-spie/([0-9]{1,6})/' .
+        $paper[1] . '/[a-z0-9_%.-]+/' . $doi_path . '\.full\z~i';
+    if (preg_match($pattern, $url, $match) !== 1 || (int) $match[1] <= 0) {
+        return null;
+    }
+    return (int) $match[1];
+}
+
+/** @return array{paper: string, title: string, resource_volume: ?int}|null */
+function spie_proceedings_record(string $doi, object $rest, ?SimpleXMLElement $openurl = null, string $openurl_title = ''): ?array {
+    $titles = $rest->{'container-title'} ?? null;
+    $paper_titles = $rest->title ?? null;
+    if (($rest->type ?? null) !== 'proceedings-article' || !is_string($rest->DOI ?? null) ||
+        !doi_metadata_identifiers_match($rest->DOI, $doi) || !is_array($titles)) {
+        return null;
+    }
+    $paper = is_array($paper_titles) && count($paper_titles) === 1 && is_string($paper_titles[0] ?? null) ?
+        unwrap_spie_paper_title($paper_titles[0]) : '';
+    $resource = $rest->resource ?? null;
+    $primary = is_object($resource) ? ($resource->primary ?? null) : null;
+    $resource_volume = spie_primary_resource_volume($doi, is_object($primary) ? ($primary->URL ?? null) : null);
+    if ($openurl !== null && ($titles[0] ?? null) === 'SPIE Proceedings') {
+        $title = is_string($titles[1] ?? null) && mb_trim($titles[1]) !== '' ? $titles[1] : $openurl_title;
+        return ['paper' => $paper, 'title' => $title, 'resource_volume' => $resource_volume];
+    }
+    // These deposits carry the volume title alone. The publisher's resource identifies the series and volume.
+    $title = $titles[0] ?? null;
+    $publisher = $rest->publisher ?? null;
+    if ($resource_volume === null || count($titles) !== 1 || !is_string($title) || !is_string($publisher) ||
+        !str_i_same(mb_trim($publisher), 'SPIE') || !crossref_proceedings_title_valid($paper) ||
+        !crossref_proceedings_title_valid($title) || str_equivalent($title, $paper)) {
+        return null;
+    }
+    if ($openurl !== null &&
+        (!str_equivalent($paper, unwrap_spie_paper_title((string) $openurl->article_title)) ||
+            ($openurl_title !== '' && !str_equivalent($title, $openurl_title)))) {
+        return null;
+    }
+    return ['paper' => $paper, 'title' => $title, 'resource_volume' => $resource_volume];
+}
+
+/** A missing volume is null. False means the available evidence disagrees. */
+function spie_proceedings_volume(
+    Template $template, string $doi, object $rest, ?SimpleXMLElement $openurl, ?int $resource_volume
+): int|null|false {
+    $rest_value = $rest->volume ?? null;
+    $rest_volume = is_int($rest_value) || is_string($rest_value) ?
+        parse_decimal_integer((string) $rest_value) : null;
+    $openurl_volume = parse_decimal_integer((string) ($openurl->volume ?? ''));
+    $volume = null;
+    $source = '';
+    foreach (['Crossref REST' => $rest_volume, 'OpenURL' => $openurl_volume, 'SPIE resource' => $resource_volume] as $label => $number) {
+        if ($number === null || $number <= 0) {
+            continue;
+        }
+        if ($volume !== null && $number !== $volume) {
+            report_warning('SPIE proceedings ' . $source . ' volume ' . (string) $volume . ' conflicts with ' .
+                $label . ' volume ' . (string) $number . ' for doi:' . doi_link($doi));
+            return false;
+        }
+        $volume = $number;
+        $source = $label;
+    }
+    $cited = $template->get_without_comments_and_placeholders('volume');
+    if ($volume !== null && $cited !== '' && parse_decimal_integer($cited) !== $volume) {
+        report_warning('SPIE proceedings volume ' . (string) $volume . ' conflicts with citation volume ' .
+            echoable($cited) . ' for doi:' . doi_link($doi));
+        return false;
+    }
+    return $volume;
+}
+
+function spie_book_titles_match(Template $template, string $paper, string $title): bool {
+    if ($paper === '' || $title === '' || !str_equivalent($template->get_without_comments_and_placeholders('title'), $title)) {
+        return false;
+    }
+    foreach (CHAPTER_ALIASES as $name) {
+        $chapter = $template->get_without_comments_and_placeholders($name);
+        if ($chapter !== '') {
+            return str_equivalent($chapter, $paper);
+        }
+    }
+    return false;
+}
+
 function convert_spie_proceedings_journal(Template $template, string $paper_title, string $volume_title): bool {
     $title = $template->get_without_comments_and_placeholders('title');
     $journal = $template->get_without_comments_and_placeholders('journal');
@@ -1833,10 +1922,13 @@ function convert_spie_proceedings_journal(Template $template, string $paper_titl
     return true;
 }
 
-function add_spie_proceedings_book_fields(Template $template, string $volume_title, mixed $publisher): void {
+function add_spie_proceedings_book_fields(Template $template, string $volume_title, mixed $publisher, ?int $volume): void {
     if (!in_array($template->wikiname(), ['cite book', 'cite journal', 'cite web', 'citation'], true) ||
         $volume_title === '' || !titles_are_similar($template->get_without_comments_and_placeholders('title'), $volume_title)) {
         return;
+    }
+    if ($volume !== null && $template->blank('volume')) {
+        $template->add_if_new('volume', (string) $volume, 'crossref');
     }
     // OpenURL often repeats the volume title in its series field.
     $template->add_if_new('series', 'Proceedings of SPIE', 'crossref');
