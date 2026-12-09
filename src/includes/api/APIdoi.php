@@ -13,6 +13,7 @@ require_once __DIR__ . '/APIAclProceedings.php'; // @codeCoverageIgnore
 const BAD_DOIS_FROM_CROSSREF = ['10.1355/9789812306319'];
 const CROSSREF_PROCEEDINGS_CITATION_LOCATORS = ['page', 'pages', 'p', 'pp', 'at',
     'CITATION_BOT_PLACEHOLDER_page', 'CITATION_BOT_PLACEHOLDER_pages', 'CITATION_BOT_PLACEHOLDER_at'];
+const SPIE_PROCEEDINGS_LOCATORS = [...CROSSREF_PROCEEDINGS_CITATION_LOCATORS, 'article-number'];
 const NO_CHAPTER_ADD = ['citation', 'cite web', 'cite news', 'cite magazine', 'cite press release', 'cite podcast', 'cite newsgroup', 'cite journal'];
 
 /**
@@ -73,7 +74,8 @@ function expand_by_doi(Template $template, bool $force = false): void {
     $is_acm_doi = mb_stripos($doi, '10.1145/') === 0;
     $is_spie_doi = str_starts_with(mb_strtolower($doi), '10.1117/12.');
     $check_spie_book = $is_spie_doi && $template->wikiname() === 'cite book' &&
-        ($template->blank('series') || $template->blank('publisher') || $template->blank('volume'));
+        ($template->blank('series') || $template->blank('publisher') || $template->blank('volume') ||
+            $template->blank(SPIE_PROCEEDINGS_LOCATORS));
     $check_book_chapter = $doi !== '' && crossref_book_chapter_needs_metadata($template);
     if ($expand || $check_spie_book || $check_book_chapter) {
         $crossRef = query_crossref($doi);
@@ -267,6 +269,10 @@ function expand_by_doi(Template $template, bool $force = false): void {
                 if ($spie_record !== null && spie_book_titles_match($template, $spie_record['paper'], $spie_record['title'])) {
                     add_spie_proceedings_book_fields(
                         $template, $spie_record['title'], $crossRefNewAPI->publisher ?? null, $record_volume
+                    );
+                    spie_use_proceedings_locator(
+                        $template, $doi, $spie_record['paper'], $spie_record['title'], $spie_record['resource_volume'],
+                        $spie_record['submission_pages']
                     );
                 }
                 spie_add_verified_volume_editors($template, $doi);
@@ -491,7 +497,11 @@ function expand_by_doi(Template $template, bool $force = false): void {
                     $template->add_if_new('issue', $crossref_issue, 'crossref');
                 }
             }
-            if (!$preserve_acm_locator && $template->blank("page")) {
+            $preserve_spie_locator = $spie_record !== null && spie_use_proceedings_locator(
+                $template, $doi, $spie_record['paper'], $spie_record['title'], $spie_record['resource_volume'],
+                $spie_record['submission_pages']
+            );
+            if (!$preserve_acm_locator && !$preserve_spie_locator && $template->blank("page")) {
                 if ($crossRef->last_page && (strcmp((string) $crossRef->first_page, (string) $crossRef->last_page) !== 0)) {
                     if (mb_strpos((string) $crossRef->first_page . (string) $crossRef->last_page, '-') === false) { // Very rarely get stuff like volume/issue/year added to pages
                         $template->add_if_new("pages", $crossRef->first_page . "-" . $crossRef->last_page, 'crossref'); //replaced by an endash later in script
@@ -502,7 +512,7 @@ function expand_by_doi(Template $template, bool $force = false): void {
                     }
                 }
             }
-            if (!$preserve_acm_locator && isset($crossRefNewAPI->{"article-number"})) {
+            if (!$preserve_acm_locator && !$preserve_spie_locator && isset($crossRefNewAPI->{"article-number"})) {
                 $article_number = (string) $crossRefNewAPI->{"article-number"};
                 // AIP can deposit internal CMS identifiers instead of published article numbers.
                 if (!str_starts_with($doi, '10.1063/') ||
@@ -518,6 +528,9 @@ function expand_by_doi(Template $template, bool $force = false): void {
                     $record_volume = spie_proceedings_volume($template, $doi, $rest, null, $spie_record['resource_volume']);
                     if ($record_volume !== false) {
                         add_spie_proceedings_book_fields($template, $spie_record['title'], $rest->publisher ?? null, $record_volume);
+                        spie_use_proceedings_locator(
+                            $template, $doi, $spie_record['paper'], $spie_record['title'], $spie_record['resource_volume'], true
+                        );
                     }
                     return;
                 }
@@ -647,8 +660,8 @@ function add_crossref_parent_book_editors(Template $template, string $doi, objec
     $template->add_editor_fields_atomically($fields, 'crossref');
 }
 
-/** Fetch the Unixref representation; OpenURL and REST omit the as-published designator. */
-function query_crossref_standard_xml(string $doi): ?SimpleXMLElement {
+/** Fetch the Crossref deposit for fields omitted by OpenURL and REST. */
+function query_crossref_unixref(string $doi): ?SimpleXMLElement {
     static $ch = null;
     if ($ch === null) {
         $ch = bot_curl_init(1.0, [CURLOPT_USERAGENT => BOT_CROSSREF_USER_AGENT], 1024 * 1024);
@@ -656,6 +669,10 @@ function query_crossref_standard_xml(string $doi): ?SimpleXMLElement {
     curl_setopt($ch, CURLOPT_URL, 'https://api.crossref.org/works/' . doi_encode($doi) .
         '/transform/application/vnd.crossref.unixref+xml?mailto=' . CROSSREFUSERNAME);
     return parse_crossref_xml_response(bot_curl_exec($ch));
+}
+
+function query_crossref_standard_xml(string $doi): ?SimpleXMLElement {
+    return query_crossref_unixref($doi);
 }
 
 /** Count XML children without narrowing SimpleXMLElement to Countable in static analysis. */
@@ -1807,7 +1824,7 @@ function spie_primary_resource_volume(string $doi, mixed $url): ?int {
     return (int) $match[1];
 }
 
-/** @return array{paper: string, title: string, resource_volume: ?int}|null */
+/** @return array{paper: string, title: string, resource_volume: ?int, submission_pages: bool}|null */
 function spie_proceedings_record(string $doi, object $rest, ?SimpleXMLElement $openurl = null, string $openurl_title = ''): ?array {
     $titles = $rest->{'container-title'} ?? null;
     $paper_titles = $rest->title ?? null;
@@ -1822,7 +1839,7 @@ function spie_proceedings_record(string $doi, object $rest, ?SimpleXMLElement $o
     $resource_volume = spie_primary_resource_volume($doi, is_object($primary) ? ($primary->URL ?? null) : null);
     if ($openurl !== null && ($titles[0] ?? null) === 'SPIE Proceedings') {
         $title = is_string($titles[1] ?? null) && mb_trim($titles[1]) !== '' ? $titles[1] : $openurl_title;
-        return ['paper' => $paper, 'title' => $title, 'resource_volume' => $resource_volume];
+        return ['paper' => $paper, 'title' => $title, 'resource_volume' => $resource_volume, 'submission_pages' => false];
     }
     // These deposits carry the volume title alone. The publisher's resource identifies the series and volume.
     $title = $titles[0] ?? null;
@@ -1837,7 +1854,7 @@ function spie_proceedings_record(string $doi, object $rest, ?SimpleXMLElement $o
             ($openurl_title !== '' && !str_equivalent($title, $openurl_title)))) {
         return null;
     }
-    return ['paper' => $paper, 'title' => $title, 'resource_volume' => $resource_volume];
+    return ['paper' => $paper, 'title' => $title, 'resource_volume' => $resource_volume, 'submission_pages' => true];
 }
 
 /** A missing volume is null. False means the available evidence disagrees. */
@@ -1882,6 +1899,104 @@ function spie_book_titles_match(Template $template, string $paper, string $title
         }
     }
     return false;
+}
+
+/**
+ * Return true when SPIE has supplied the locator decision, including preserving a cited locator.
+ * A single-title proceedings deposit can give its submission number as its page.
+ */
+function spie_use_proceedings_locator(
+    Template $template, string $doi, string $paper, string $title, ?int $resource_volume, bool $submission_pages
+): bool {
+    if (!$template->blank(SPIE_PROCEEDINGS_LOCATORS)) {
+        return true;
+    }
+    if ($resource_volume === null || !crossref_proceedings_title_valid($paper) || !crossref_proceedings_title_valid($title)) {
+        return false;
+    }
+    $cited_volume = $template->get_without_comments_and_placeholders('volume');
+    $cited_title = $template->get_without_comments_and_placeholders('title');
+    $cited_journal = $template->get_without_comments_and_placeholders('journal');
+    if (!doi_metadata_identifiers_match($doi, $template->get_without_comments_and_placeholders('doi')) ||
+        ($cited_volume !== '' && parse_decimal_integer($cited_volume) !== $resource_volume) ||
+        (!$template->blank_other_than_comments(CHAPTER_ALIASES) && !spie_book_titles_match($template, $paper, $title)) ||
+        ($cited_title !== '' && !str_equivalent($cited_title, $paper) && !str_equivalent($cited_title, $title)) ||
+        ($cited_journal !== '' && !str_equivalent($cited_journal, $title) && !str_equivalent($cited_journal, 'SPIE Proceedings'))) {
+        return true;
+    }
+    $cid = spie_unixref_citation_identifier(query_crossref_unixref($doi), $doi, $paper, $title, $resource_volume);
+    if ($cid === '') {
+        return $submission_pages;
+    }
+    // The generic page importer rejects large all-numeric values, including genuine SPIE CIDs.
+    $template->add('page', $cid);
+    return true;
+}
+
+function spie_use_provider_locator(
+    Template $template, string $doi, mixed $publisher, mixed $resource, string $paper, string $title, mixed $volume, mixed $pages
+): bool {
+    if (!is_string($publisher) || !str_i_same(mb_trim($publisher), 'SPIE')) {
+        return false;
+    }
+    $resource_volume = spie_primary_resource_volume($doi, $resource);
+    if ($resource_volume === null || !crossref_proceedings_title_valid($paper) || !crossref_proceedings_title_valid($title)) {
+        return false;
+    }
+    $provider_volume = is_int($volume) || is_string($volume) ? parse_decimal_integer((string) $volume) : null;
+    if ($provider_volume !== null && $provider_volume > 0 && $provider_volume !== $resource_volume) {
+        return true;
+    }
+    return spie_use_proceedings_locator(
+        $template, $doi, unwrap_spie_paper_title($paper), $title, $resource_volume,
+        (is_string($pages) || is_int($pages)) && preg_match('~\A[0-9]{1,4}\z~', mb_trim((string) $pages)) === 1
+    );
+}
+
+/** The paper's registered presentation component carries the CID in its SPIE URL. */
+function spie_unixref_citation_identifier(?SimpleXMLElement $xml, string $doi, string $paper, string $title, int $volume): string {
+    if ($xml === null || $xml->getName() !== 'doi_records' || count($xml->doi_record ?? []) !== 1 ||
+        count($xml->doi_record->crossref ?? []) !== 1 || count($xml->doi_record->crossref->conference ?? []) !== 1) {
+        return '';
+    }
+    $conference = $xml->doi_record->crossref->conference;
+    $proceedings = $conference->proceedings_metadata ?? $conference->proceedings_series_metadata ?? null;
+    $record = $conference->conference_paper ?? null;
+    if ($record === null || $proceedings === null || count($record) !== 1 ||
+        count($conference->proceedings_metadata ?? []) + count($conference->proceedings_series_metadata ?? []) !== 1 ||
+        count($record->titles ?? []) !== 1 || count($record->doi_data ?? []) !== 1 || count($record->doi_data->doi ?? []) !== 1 ||
+        count($record->doi_data->resource ?? []) !== 1 || count($record->titles->title ?? []) !== 1 ||
+        count($proceedings->proceedings_title ?? []) !== 1 || count($proceedings->publisher->publisher_name ?? []) !== 1 ||
+        !str_i_same(mb_trim((string) $proceedings->publisher->publisher_name), 'SPIE') ||
+        !doi_metadata_identifiers_match((string) $record->doi_data->doi, $doi) ||
+        spie_primary_resource_volume($doi, (string) $record->doi_data->resource) !== $volume ||
+        !str_equivalent((string) $record->titles->title, $paper) || !str_equivalent((string) $proceedings->proceedings_title, $title) ||
+        count($record->component_list ?? []) !== 1) {
+        return '';
+    }
+    $cid = '';
+    foreach ($record->component_list->component as $component) {
+        if ((string) $component['parent_relation'] !== 'isPartOf' || count($component->doi_data ?? []) !== 1 ||
+            count($component->doi_data->doi ?? []) !== 1 || count($component->doi_data->resource ?? []) !== 1) {
+            continue;
+        }
+        $component_doi = mb_trim((string) $component->doi_data->doi);
+        if (preg_match('~\A' . preg_quote($doi, '~') . '\.[0-9]+\z~i', $component_doi) !== 1) {
+            continue;
+        }
+        $pattern = '~\Ahttps://(?:www\.)?spiedigitallibrary\.org/conference-presentations/([0-9]{4,5})/([a-z0-9]{6,7})/' .
+            '[a-z0-9_%.-]+/' . preg_quote($component_doi, '~') . '\z~i';
+        if (preg_match($pattern, (string) $component->doi_data->resource, $matches) !== 1) {
+            continue;
+        }
+        $candidate = mb_strtoupper($matches[2]);
+        if ((int) $matches[1] !== $volume || mb_strlen($candidate) !== mb_strlen($matches[1]) + 2 ||
+            !str_starts_with($candidate, $matches[1]) || ($cid !== '' && $cid !== $candidate)) {
+            return '';
+        }
+        $cid = $candidate;
+    }
+    return $cid;
 }
 
 function convert_spie_proceedings_journal(Template $template, string $paper_title, string $volume_title): bool {
@@ -2229,8 +2344,12 @@ function process_doi_json(Template $template, string $doi, array $json): void {
         $try_to_add_it('issue', @$json['issue']);
     }
     $dx_pages = $json['page'] ?? ($json['pages'] ?? null); // CSL-JSON names the field "page"
-    $try_to_add_it('pages', $dx_pages);
-    $try_to_add_it('page', $dx_pages);
+    if (!in_array($type, ['proceedings-article', 'conference-paper', 'paper-conference'], true) ||
+        !spie_use_provider_locator($template, $doi, $json['publisher'] ?? null, doi_json_get($json, ['resource', 'primary', 'URL']),
+            doi_json_scalar($title) ?? '', $container_title, $dx_volume, $dx_pages)) {
+        $try_to_add_it('pages', $dx_pages);
+        $try_to_add_it('page', $dx_pages);
+    }
     $try_to_add_it('volume', @$json['volume']);
     $try_to_add_it('isbn', doi_json_get($json, ['ISBN', 0]));
     $try_to_add_it('isbn', doi_json_get($json, ['isbn-type', 'value']));
