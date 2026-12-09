@@ -512,9 +512,8 @@ function expand_by_doi(Template $template, bool $force = false): void {
             }
         } else {
             $rest = null;
-            if ($check_spie_book && !$expand) {
-                $rest = query_crossref_newapi($doi);
-                $spie_record = $rest === null ? null : spie_proceedings_record($doi, $rest);
+            if ($check_spie_book && !$expand && ($rest = query_crossref_newapi($doi)) !== null) {
+                $spie_record = spie_proceedings_record($doi, $rest);
                 if ($spie_record !== null && spie_book_titles_match($template, $spie_record['paper'], $spie_record['title'])) {
                     $record_volume = spie_proceedings_volume($template, $doi, $rest, null, $spie_record['resource_volume']);
                     if ($record_volume !== false) {
