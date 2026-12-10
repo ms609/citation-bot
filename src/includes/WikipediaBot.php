@@ -13,6 +13,7 @@ require_once __DIR__ . '/user_messages.php';  // @codeCoverageIgnore
 require_once __DIR__ . '/constants.php';      // @codeCoverageIgnore
 require_once __DIR__ . '/PublicConfig.php';   // @codeCoverageIgnore
 require_once __DIR__ . '/request_security.php'; // @codeCoverageIgnore
+require_once __DIR__ . '/WikiUnicode.php';
 
 final class WikipediaBot {
     private Consumer $bot_consumer;
@@ -149,6 +150,12 @@ final class WikipediaBot {
         $params['format'] = 'json';
 
         try {
+            $normalized_params = wiki_nfc_request_parameters($params);
+            if ($normalized_params === null) {
+                report_warning('Unable to NFC-normalize Wikipedia request parameters.');
+                return null;
+            }
+            $params = $normalized_params;
             $token = $this->bot_token;
             $consumer = $this->bot_consumer;
             if (defined('EDIT_AS_USER')) { // @codeCoverageIgnoreStart
@@ -211,8 +218,8 @@ final class WikipediaBot {
                 mb_substitute_character($previous_substitute);
             }
         }
-        $normalized = \Normalizer::normalize($text, \Normalizer::FORM_C);
-        if ($normalized === false) {
+        $normalized = wiki_output_nfc($text);
+        if ($normalized === null) {
             return null;
         }
         return [
@@ -226,6 +233,14 @@ final class WikipediaBot {
     public function write_page(string $page, string $text, string $editSummary, int $lastRevId, string $startedEditing): bool {
         $this->last_write_skipped = false;
         $this->last_written_revision = null;
+        $page_nfc = wiki_output_nfc($page);
+        $summary_nfc = wiki_output_nfc($editSummary);
+        if ($page_nfc === null || $summary_nfc === null) {
+            report_warning('Unable to NFC-normalize Wikipedia edit title or summary.');
+            return false;
+        }
+        $page = $page_nfc;
+        $editSummary = $summary_nfc;
         $edit_payload = self::edit_safety_parameters($text, defined('EDIT_AS_USER'));
         if ($edit_payload === null) {
             report_warning('Unable to NFC-normalize Wikipedia edit text.');
@@ -928,6 +943,12 @@ final class WikipediaBot {
     /** @param array<string> $params */
     private static function query_api(array $params): string {
         try {
+            $normalized_params = wiki_nfc_request_parameters($params);
+            if ($normalized_params === null) {
+                report_warning('Unable to NFC-normalize Wikipedia query parameters.');
+                return '';
+            }
+            $params = $normalized_params;
             $params['format'] = 'json';
             if (!isset($params['maxlag'])) {
                 $params['maxlag'] = '5';
@@ -964,6 +985,12 @@ final class WikipediaBot {
      */
     private function query_api_authenticated(array $params): string {
         try {
+            $normalized_params = wiki_nfc_request_parameters($params);
+            if ($normalized_params === null) {
+                report_warning('Unable to NFC-normalize Wikipedia query parameters.');
+                return '';
+            }
+            $params = $normalized_params;
             $params['format'] = 'json';
             if (!isset($params['maxlag'])) {
                 $params['maxlag'] = '5';
@@ -1007,6 +1034,14 @@ final class WikipediaBot {
      * Unlike write_page(), this permits creation and is tolerant of missing pages.
      */
     public function write_statistics_page(string $title, string $text, string $summary, bool $create_only = false): bool {
+        $title_nfc = wiki_output_nfc($title);
+        $summary_nfc = wiki_output_nfc($summary);
+        if ($title_nfc === null || $summary_nfc === null) {
+            report_warning('Unable to NFC-normalize statistics edit title or summary.');
+            return false;
+        }
+        $title = $title_nfc;
+        $summary = $summary_nfc;
         $edit_payload = self::edit_safety_parameters($text, defined('EDIT_AS_USER'));
         if ($edit_payload === null) {
             report_warning('Unable to NFC-normalize statistics edit text.');
@@ -1169,7 +1204,12 @@ final class WikipediaBot {
     }
 
     public static function get_a_page(string $title, ?int $revision = null): string {
-        $params = ['title' => $title, 'action' => 'raw'];
+        $title_nfc = wiki_output_nfc($title);
+        if ($title_nfc === null) {
+            report_warning('Unable to NFC-normalize Wikipedia raw page title.');
+            return '';
+        }
+        $params = ['title' => $title_nfc, 'action' => 'raw'];
         if ($revision !== null) {
             $params['oldid'] = (string) $revision;
         }

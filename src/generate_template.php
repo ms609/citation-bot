@@ -98,8 +98,15 @@ unset($t, $param, $value);
 $page = new Page();
 $page->parse_text($text);
 $page->expand_text();
-$text = $page->parsed_text();
+$text = wiki_output_nfc($page->parsed_text());
 unset($page);
+
+if ($text === null) {
+    http_response_code(500);
+    echo 'Unable to normalize generated citation.';
+    bot_html_footer(template_generator: true);
+    return;
+}
 
 echo "\n\n", echoable('<ref>' . $text . '</ref>'), "\n\n";
 bot_html_footer(template_generator: true);

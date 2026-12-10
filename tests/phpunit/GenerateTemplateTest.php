@@ -13,6 +13,49 @@ require_once dirname(__DIR__) . '/testBaseClass.php';
 
 final class GenerateTemplateTest extends testBaseClass {
 
+    #[DataProvider('generatedUnicodeCases')]
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testGeneratedTemplateOutputIsNfcOrFailsClosed(string $wikitext, int $status, string $expected): void {
+        if (!function_exists('uopz_set_return')) {
+            $this->markTestSkipped('uopz is required to stub citation expansion');
+        }
+        /** @psalm-suppress UnusedFunctionCall */
+        uopz_set_return('request_rate_limit_consume_layered', null);
+        /** @psalm-suppress UnusedFunctionCall */
+        uopz_set_return(Page::class, 'expand_text', true);
+        /** @psalm-suppress UnusedFunctionCall */
+        uopz_set_return(Page::class, 'parsed_text', $wikitext);
+        try {
+            http_response_code(200);
+            ob_start();
+            $_SERVER['QUERY_STRING'] = 'jstor=373737';
+            parse_str($_SERVER['QUERY_STRING'], $_GET);
+            require dirname(__DIR__, 2) . '/src/generate_template.php';
+            $body = (string) ob_get_contents();
+        } finally {
+            ob_end_clean();
+            /** @psalm-suppress UnusedFunctionCall */
+            uopz_unset_return(Page::class, 'parsed_text');
+            /** @psalm-suppress UnusedFunctionCall */
+            uopz_unset_return(Page::class, 'expand_text');
+            /** @psalm-suppress UnusedFunctionCall */
+            uopz_unset_return('request_rate_limit_consume_layered');
+        }
+        $this->assertSame($status, http_response_code());
+        $this->assertStringContainsString($expected, html_entity_decode($body, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        $this->assertStringNotContainsString("Cafe\u{0301}", $body);
+        $this->assertTemplateFooter($body);
+    }
+
+    /** @return array<string, array{string, int, string}> */
+    public static function generatedUnicodeCases(): array {
+        return [
+            'decomposed' => ["{{cite journal|title=Cafe\u{0301} 😀 ﬁ}}", 200, '<ref>{{cite journal|title=Café 😀 ﬁ}}</ref>'],
+            'invalid UTF-8' => ["{{cite journal|title=Bad\xFF}}", 500, 'Unable to normalize generated citation.'],
+        ];
+    }
+
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
     public function testGeneratesTemplateFromStubbedJstorMetadata(): void {

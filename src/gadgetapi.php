@@ -47,7 +47,11 @@ try {
     $page->parse_text($originalText);
     $page->expand_text();
     ob_end_clean();
-    $newText = $page->parsed_text();
+    $newText = wiki_output_nfc($page->parsed_text());
+    $originalText = wiki_output_nfc($originalText);
+    if ($newText === null || $originalText === null) {
+        throw new RuntimeException('Unable to NFC-normalize gadget wikitext');
+    }
     if ($newText === "") {
         throw new RuntimeException('Parsed text unexpectedly empty');
     }
@@ -60,6 +64,10 @@ try {
         $editSummary .= str_replace('Use this bot', 'Use this tool', $page->edit_summary()) . '| #UCB_Gadget ';
     }
     unset($originalText, $page);
+    $editSummary = wiki_output_nfc($editSummary);
+    if ($editSummary === null) {
+        throw new RuntimeException('Unable to NFC-normalize gadget edit summary');
+    }
 
     /**
      * @psalm-taint-escape html

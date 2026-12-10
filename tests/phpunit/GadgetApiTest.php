@@ -14,6 +14,62 @@ require_once dirname(__DIR__, 2) . '/src/includes/GadgetApi.php';
 
 final class GadgetApiTest extends testBaseClass {
 
+    /**
+     * @param string $original
+     * @param string $summary
+     * @param string $expanded
+     * @param int $expected_status
+     * @param array<string, string> $expected_body
+     */
+    #[DataProvider('nfcGadgetOutputs')]
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testGadgetNormalizesFinalTextAndSummaryWithoutSpuriousEditTag(
+        string $original,
+        string $summary,
+        string $expanded,
+        int $expected_status,
+        array $expected_body
+    ): void {
+        if (!function_exists('uopz_set_return')) {
+            $this->markTestSkipped('uopz is required for offline gadget expansion');
+        }
+        $this->assertTrue(uopz_set_return('request_rate_limit_consume_layered', null));
+        $this->assertTrue(uopz_set_return(Page::class, 'expand_text', true));
+        $this->assertTrue(uopz_set_return(Page::class, 'parsed_text', $expanded));
+        $this->assertTrue(uopz_set_return(Page::class, 'edit_summary', "Re\u{0301}vision. "));
+        try {
+            $response = $this->runGadgetEndpoint(
+                ['text' => $original, 'summary' => $summary],
+                'https://en.wikipedia.org'
+            );
+            $this->assertSame($expected_status, $response['status']);
+            $this->assertSame($expected_body, json_decode($response['body'], true, 512, JSON_THROW_ON_ERROR));
+        } finally {
+            $this->assertTrue(uopz_unset_return(Page::class, 'edit_summary'));
+            $this->assertTrue(uopz_unset_return(Page::class, 'parsed_text'));
+            $this->assertTrue(uopz_unset_return(Page::class, 'expand_text'));
+            $this->assertTrue(uopz_unset_return('request_rate_limit_consume_layered'));
+        }
+    }
+
+    /** @return array<string, array{string, string, string, int, array<string, string>}> */
+    public static function nfcGadgetOutputs(): array {
+        return [
+            'canonical equivalence' => [
+                'Café 😀', "Re\u{0301}vision", "Cafe\u{0301} 😀", 200,
+                ['expandedtext' => 'Café 😀', 'editsummary' => 'Révision'],
+            ],
+            'substantive edit' => [
+                "Cafe\u{0301} 😀", "Re\u{0301}vision", "Cafe\u{0301} 😀 added", 200,
+                ['expandedtext' => 'Café 😀 added', 'editsummary' => 'Révision | Révision. | #UCB_Gadget '],
+            ],
+            'invalid expanded UTF-8' => [
+                'Café 😀', 'Summary', "Bad\xFF", 500, ['error' => 'internal_error'],
+            ],
+        ];
+    }
+
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
     public function testMalformedPercentEscapeDoesNotFailWholeGadgetRequest(): void {
