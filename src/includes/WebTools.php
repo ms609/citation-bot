@@ -669,7 +669,14 @@ function edit_a_list_of_pages(
                          */
                         $filename = page_output_filename($page_title);
                         report_phase("Saving to file " . echoable($filename));
-                        $body = $page->parsed_text();
+                        // Match the text that the normal Wikipedia write path would submit.
+                        $payload = WikipediaBot::edit_safety_parameters($page->parsed_text(), defined('EDIT_AS_USER'));
+                        if ($payload === null) {
+                            report_warning('Unable to NFC-normalize output file text.');
+                            return null;
+                        }
+                        $body = $payload['text'];
+                        unset($payload);
                         $bodylen = mb_strlen($body, '8bit'); // byte count, not character count
                         if (file_put_contents($filename, $body) === $bodylen) {
                             report_phase("Saved to file " . echoable($filename));

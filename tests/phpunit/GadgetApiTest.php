@@ -16,6 +16,52 @@ final class GadgetApiTest extends testBaseClass {
 
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
+    public function testGadgetNormalizesFinalTextAndSummaryWithoutSpuriousEditTag(): void {
+        if (!function_exists('uopz_set_return')) {
+            $this->markTestSkipped('uopz is required for offline gadget expansion');
+        }
+        $this->assertTrue(uopz_set_return('request_rate_limit_consume_layered', null));
+        $this->assertTrue(uopz_set_return(Page::class, 'expand_text', true));
+        $expanded = "Cafe\u{0301} 😀";
+        $this->assertTrue(uopz_set_return(Page::class, 'parsed_text', static function () use (&$expanded): string {
+            return $expanded;
+        }, true));
+        $this->assertTrue(uopz_set_return(Page::class, 'edit_summary', "Re\u{0301}vision. "));
+        try {
+            $response = $this->runGadgetEndpoint(
+                ['text' => 'Café 😀', 'summary' => "Re\u{0301}vision"],
+                'https://en.wikipedia.org'
+            );
+            $this->assertSame(200, $response['status']);
+            $this->assertSame(['expandedtext' => 'Café 😀', 'editsummary' => 'Révision'],
+                json_decode($response['body'], true, 512, JSON_THROW_ON_ERROR));
+
+            $expanded .= ' added';
+            $response = $this->runGadgetEndpoint(
+                ['text' => "Cafe\u{0301} 😀", 'summary' => "Re\u{0301}vision"],
+                'https://en.wikipedia.org'
+            );
+            $this->assertSame(200, $response['status']);
+            $this->assertSame(['expandedtext' => 'Café 😀 added', 'editsummary' => 'Révision | Révision. | #UCB_Gadget '],
+                json_decode($response['body'], true, 512, JSON_THROW_ON_ERROR));
+
+            $expanded = "Bad\xFF";
+            $response = $this->runGadgetEndpoint(
+                ['text' => 'Café 😀', 'summary' => 'Summary'],
+                'https://en.wikipedia.org'
+            );
+            $this->assertSame(500, $response['status']);
+            $this->assertSame(['error' => 'internal_error'], json_decode($response['body'], true, 512, JSON_THROW_ON_ERROR));
+        } finally {
+            $this->assertTrue(uopz_unset_return(Page::class, 'edit_summary'));
+            $this->assertTrue(uopz_unset_return(Page::class, 'parsed_text'));
+            $this->assertTrue(uopz_unset_return(Page::class, 'expand_text'));
+            $this->assertTrue(uopz_unset_return('request_rate_limit_consume_layered'));
+        }
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     public function testMalformedPercentEscapeDoesNotFailWholeGadgetRequest(): void {
         if (!function_exists('uopz_set_return')) {
             $this->markTestSkipped('uopz is required for offline gadget expansion');
