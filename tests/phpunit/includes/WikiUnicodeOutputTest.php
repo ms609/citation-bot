@@ -138,16 +138,27 @@ final class WikiUnicodeOutputTest extends testBaseClass {
                 'action' => 'edit', 'title' => "Cafe\u{0301}", 'summary' => "Re\u{0301}vision",
                 ...$payload, 'token' => "opaque\u{0301}",
             ]));
-            /** @var list<array<string, string>> $submitted_params */
-            $submitted_params = $submitted->getArrayCopy();
-            $this->assertCount(2, $submitted_params);
-            $this->assertSame($signing->getArrayCopy(), $submitted_params);
-            $this->assertSame('Café', $submitted_params[0]['ucuser']);
-            $this->assertSame("opaque\u{0301}", $submitted_params[0]['uccontinue']);
-            $this->assertSame('Café', $submitted_params[1]['title']);
-            $this->assertSame('Révision', $submitted_params[1]['summary']);
-            $this->assertSame(md5($submitted_params[1]['text']), $submitted_params[1]['md5']);
-            $this->assertSame("opaque\u{0301}", $submitted_params[1]['token']);
+            $expected_requests = [
+                [
+                    'action' => 'query',
+                    'ucuser' => 'Café',
+                    'uccontinue' => "opaque\u{0301}",
+                    'format' => 'json',
+                    'maxlag' => '5',
+                ],
+                [
+                    'action' => 'edit',
+                    'title' => 'Café',
+                    'summary' => 'Révision',
+                    'text' => 'Café',
+                    'assert' => 'bot',
+                    'md5' => md5('Café'),
+                    'token' => "opaque\u{0301}",
+                    'format' => 'json',
+                ],
+            ];
+            $this->assertSame($expected_requests, $signing->getArrayCopy());
+            $this->assertSame($expected_requests, $submitted->getArrayCopy());
         } finally {
             /** @psalm-suppress UnusedFunctionCall */
             uopz_unset_return('bot_curl_exec_withFalse');

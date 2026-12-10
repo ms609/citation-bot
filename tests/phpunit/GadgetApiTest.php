@@ -14,7 +14,13 @@ require_once dirname(__DIR__, 2) . '/src/includes/GadgetApi.php';
 
 final class GadgetApiTest extends testBaseClass {
 
-    /** @param array<string, string> $expected_body */
+    /**
+     * @param string $original
+     * @param string $summary
+     * @param string $expanded
+     * @param int $expected_status
+     * @param array<string, string> $expected_body
+     */
     #[DataProvider('nfcGadgetOutputs')]
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
