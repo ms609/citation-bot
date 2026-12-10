@@ -14,50 +14,54 @@ require_once dirname(__DIR__, 2) . '/src/includes/GadgetApi.php';
 
 final class GadgetApiTest extends testBaseClass {
 
+    /** @param array<string, string> $expected_body */
+    #[DataProvider('nfcGadgetOutputs')]
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
-    public function testGadgetNormalizesFinalTextAndSummaryWithoutSpuriousEditTag(): void {
+    public function testGadgetNormalizesFinalTextAndSummaryWithoutSpuriousEditTag(
+        string $original,
+        string $summary,
+        string $expanded,
+        int $expected_status,
+        array $expected_body
+    ): void {
         if (!function_exists('uopz_set_return')) {
             $this->markTestSkipped('uopz is required for offline gadget expansion');
         }
         $this->assertTrue(uopz_set_return('request_rate_limit_consume_layered', null));
         $this->assertTrue(uopz_set_return(Page::class, 'expand_text', true));
-        $expanded = "Cafe\u{0301} 😀";
-        $this->assertTrue(uopz_set_return(Page::class, 'parsed_text', static function () use (&$expanded): string {
-            return $expanded;
-        }, true));
+        $this->assertTrue(uopz_set_return(Page::class, 'parsed_text', $expanded));
         $this->assertTrue(uopz_set_return(Page::class, 'edit_summary', "Re\u{0301}vision. "));
         try {
             $response = $this->runGadgetEndpoint(
-                ['text' => 'Café 😀', 'summary' => "Re\u{0301}vision"],
+                ['text' => $original, 'summary' => $summary],
                 'https://en.wikipedia.org'
             );
-            $this->assertSame(200, $response['status']);
-            $this->assertSame(['expandedtext' => 'Café 😀', 'editsummary' => 'Révision'],
-                json_decode($response['body'], true, 512, JSON_THROW_ON_ERROR));
-
-            $expanded .= ' added';
-            $response = $this->runGadgetEndpoint(
-                ['text' => "Cafe\u{0301} 😀", 'summary' => "Re\u{0301}vision"],
-                'https://en.wikipedia.org'
-            );
-            $this->assertSame(200, $response['status']);
-            $this->assertSame(['expandedtext' => 'Café 😀 added', 'editsummary' => 'Révision | Révision. | #UCB_Gadget '],
-                json_decode($response['body'], true, 512, JSON_THROW_ON_ERROR));
-
-            $expanded = "Bad\xFF";
-            $response = $this->runGadgetEndpoint(
-                ['text' => 'Café 😀', 'summary' => 'Summary'],
-                'https://en.wikipedia.org'
-            );
-            $this->assertSame(500, $response['status']);
-            $this->assertSame(['error' => 'internal_error'], json_decode($response['body'], true, 512, JSON_THROW_ON_ERROR));
+            $this->assertSame($expected_status, $response['status']);
+            $this->assertSame($expected_body, json_decode($response['body'], true, 512, JSON_THROW_ON_ERROR));
         } finally {
             $this->assertTrue(uopz_unset_return(Page::class, 'edit_summary'));
             $this->assertTrue(uopz_unset_return(Page::class, 'parsed_text'));
             $this->assertTrue(uopz_unset_return(Page::class, 'expand_text'));
             $this->assertTrue(uopz_unset_return('request_rate_limit_consume_layered'));
         }
+    }
+
+    /** @return array<string, array{string, string, string, int, array<string, string>}> */
+    public static function nfcGadgetOutputs(): array {
+        return [
+            'canonical equivalence' => [
+                'Café 😀', "Re\u{0301}vision", "Cafe\u{0301} 😀", 200,
+                ['expandedtext' => 'Café 😀', 'editsummary' => 'Révision'],
+            ],
+            'substantive edit' => [
+                "Cafe\u{0301} 😀", "Re\u{0301}vision", "Cafe\u{0301} 😀 added", 200,
+                ['expandedtext' => 'Café 😀 added', 'editsummary' => 'Révision | Révision. | #UCB_Gadget '],
+            ],
+            'invalid expanded UTF-8' => [
+                'Café 😀', 'Summary', "Bad\xFF", 500, ['error' => 'internal_error'],
+            ],
+        ];
     }
 
     #[RunInSeparateProcess]

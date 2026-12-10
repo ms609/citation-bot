@@ -138,14 +138,16 @@ final class WikiUnicodeOutputTest extends testBaseClass {
                 'action' => 'edit', 'title' => "Cafe\u{0301}", 'summary' => "Re\u{0301}vision",
                 ...$payload, 'token' => "opaque\u{0301}",
             ]));
-            $this->assertCount(2, $signing);
-            $this->assertSame($signing->getArrayCopy(), $submitted->getArrayCopy());
-            $this->assertSame('Café', $submitted[0]['ucuser']);
-            $this->assertSame("opaque\u{0301}", $submitted[0]['uccontinue']);
-            $this->assertSame('Café', $submitted[1]['title']);
-            $this->assertSame('Révision', $submitted[1]['summary']);
-            $this->assertSame(md5($submitted[1]['text']), $submitted[1]['md5']);
-            $this->assertSame("opaque\u{0301}", $submitted[1]['token']);
+            /** @var list<array<string, string>> $submitted_params */
+            $submitted_params = $submitted->getArrayCopy();
+            $this->assertCount(2, $submitted_params);
+            $this->assertSame($signing->getArrayCopy(), $submitted_params);
+            $this->assertSame('Café', $submitted_params[0]['ucuser']);
+            $this->assertSame("opaque\u{0301}", $submitted_params[0]['uccontinue']);
+            $this->assertSame('Café', $submitted_params[1]['title']);
+            $this->assertSame('Révision', $submitted_params[1]['summary']);
+            $this->assertSame(md5($submitted_params[1]['text']), $submitted_params[1]['md5']);
+            $this->assertSame("opaque\u{0301}", $submitted_params[1]['token']);
         } finally {
             /** @psalm-suppress UnusedFunctionCall */
             uopz_unset_return('bot_curl_exec_withFalse');
@@ -177,10 +179,12 @@ final class WikiUnicodeOutputTest extends testBaseClass {
             $title = "Cafe\u{0301}";
             WikipediaBot::read_details($title);
             $this->assertSame('{}', WikipediaBot::get_a_page($title, 123));
-            $this->assertCount(2, $requests);
-            $this->assertSame('Café', $requests[0]['titles']);
-            $this->assertSame('Café', $requests[1]['title']);
-            $this->assertSame('123', $requests[1]['oldid']);
+            /** @var list<array<string, string>> $request_params */
+            $request_params = $requests->getArrayCopy();
+            $this->assertCount(2, $request_params);
+            $this->assertSame('Café', $request_params[0]['titles']);
+            $this->assertSame('Café', $request_params[1]['title']);
+            $this->assertSame('123', $request_params[1]['oldid']);
             WikipediaBot::read_details("Bad\xFF");
             $this->assertSame('', WikipediaBot::get_a_page("Bad\xFF"));
             $this->assertCount(2, $requests);
