@@ -281,10 +281,11 @@ function is_doi_works(string $doi): ?bool {
     if (doi_has_invalid_registrant($doi)) {
         return false;
     }
+    $deadline = doi_resolution_deadline();
     throttle_dx();
 
     $url = "https://doi.org/" . doi_encode($doi);
-    $headers_test = get_headers_array($url);
+    $headers_test = get_headers_array($url, $deadline);
     if ($headers_test === false) {
         if (isset(NULL_DOI_LIST[$doi])) {
             return false;
@@ -297,11 +298,11 @@ function is_doi_works(string $doi): ?bool {
         if (isset(NULL_DOI_BUT_GOOD[$doi])) {
             return true;     // @codeCoverageIgnoreStart
         }
-        $headers_test = get_headers_array($url);
+        $headers_test = get_headers_array($url, $deadline);
         bot_debug_log('Got null for HDL: ' . logable_doi($doi));     // @codeCoverageIgnoreEnd
     }
     if ($headers_test === false) {
-        $headers_test = get_headers_array($url);     // @codeCoverageIgnore
+        $headers_test = get_headers_array($url, $deadline);     // @codeCoverageIgnore
     }
     if ($headers_test === false) {  // most likely bad - note that null means do not add or remove doi-broken-date from pages
         return null;     // @codeCoverageIgnore
@@ -317,10 +318,11 @@ function is_doi_works(string $doi): ?bool {
         return interpret_doi_header($headers_test, $doi);
     }
     // Got 404 - try again, since we cache this and add doi-broken-date to pages, we should be double sure
-    $headers_test = get_headers_array($url);
-    /** We trust previous failure, so fail and null are both false */
+    $headers_test = get_headers_array($url, $deadline);
+    // A failed confirmation (including a timeout or redirect cycle) is
+    // indeterminate, not a second authoritative negative response.
     if ($headers_test === false) {
-        return false;
+        return null;
     }
     return interpret_doi_header($headers_test, $doi);
 }
@@ -569,11 +571,12 @@ function bad_10_1093_doi(string $url): bool {
     /** Returns null/false/String of location */
 function is_hdl_works(string $hdl): string|null|false {
     $hdl = mb_trim($hdl);
+    $deadline = doi_resolution_deadline(true);
     usleep(100000);
     $url = "https://hdl.handle.net/" . $hdl;
-    $headers_test = get_headers_array($url);
+    $headers_test = get_headers_array($url, $deadline);
     if ($headers_test === false) {
-        $headers_test = get_headers_array($url); // @codeCoverageIgnore
+        $headers_test = get_headers_array($url, $deadline); // @codeCoverageIgnore
     }
     if ($headers_test === false) { // most likely bad
         return null; // @codeCoverageIgnore
@@ -902,12 +905,60 @@ function check_doi_for_jstor(string $doi, Template $template): void {
 }
 
 /**
+ * Monotonic wall-clock budget, shared by every attempt for one identifier.
+ * @phpstan-impure
+ */
+function doi_resolution_deadline(bool $hdl = false): float {
+    return hrtime(true) / 1000000000.0 + ($hdl ? 120.0 : 60.0);
+}
+
+/**
+ * Remaining time changes even when the deadline argument is unchanged.
+ * @phpstan-impure
+ */
+function doi_resolution_remaining_ms(float $deadline): int {
+    return max(0, (int) floor(($deadline - hrtime(true) / 1000000000.0) * 1000));
+}
+
+/** Keep the existing per-hop limits, but never exceed the remaining budget. */
+function doi_resolution_set_timeouts(CurlHandle $ch, float $deadline, float $time): bool {
+    $remaining = doi_resolution_remaining_ms($deadline);
+    if ($remaining <= 0) {
+        return false; // A zero cURL timeout would disable the limit.
+    }
+    return curl_setopt_array($ch, [
+        CURLOPT_TIMEOUT_MS => min($remaining, 1000 * (int) ceil(BOT_HTTP_TIMEOUT * $time)),
+        CURLOPT_CONNECTTIMEOUT_MS => min($remaining, 1000 * (int) ceil(BOT_CONNECTION_TIMEOUT * $time)),
+    ]);
+}
+
+/** Canonicalize only HTTP transport-equivalent URL components. */
+function doi_resolution_redirect_key(string $url): string {
+    $parts = parse_url($url);
+    if (!is_array($parts)) {
+        return explode('#', $url, 2)[0];
+    }
+    unset($parts['fragment']);
+    $parts['scheme'] = mb_strtolower($parts['scheme'] ?? '');
+    $parts['host'] = mb_strtolower($parts['host'] ?? '');
+    if (($parts['scheme'] === 'https' && ($parts['port'] ?? null) === 443) ||
+        ($parts['scheme'] === 'http' && ($parts['port'] ?? null) === 80)) {
+        unset($parts['port']);
+    }
+    $parts['path'] = $parts['path'] ?? '/';
+    ksort($parts);
+    return http_build_query($parts, '', '&', PHP_QUERY_RFC3986);
+}
+
+/**
  * Successful results include DOI_HEADER_TRUST_KEY, which records whether the
  * complete redirect chain was authenticated.
  *
+ * @param string $url Resolver URL.
+ * @param float|null $deadline Shared monotonic deadline in seconds.
  * @return false|array<string|array<string>>
  */
-function get_headers_array(string $url): false|array {
+function get_headers_array(string $url, ?float $deadline = null): false|array {
     static $last_url = "none yet";
     static $curl_strict_doi;
     static $curl_strict_hdl;
@@ -988,10 +1039,6 @@ function get_headers_array(string $url): false|array {
     }
 
     set_time_limit(120);
-    if ($last_url === $url) {
-        sleep(5);
-    }
-    $last_url = $url;
 
     /*
      * The initial resolver URL is trusted infrastructure and must always use
@@ -1018,20 +1065,42 @@ function get_headers_array(string $url): false|array {
     if ($initial_host === 'doi.org') {
         $strict_ch = $curl_strict_doi;
         $legacy_ch = $curl_legacy_doi;
+        $time = run_type_mods(4, 2, 1, 1, 1) / 4.0;
     } elseif ($initial_host === 'hdl.handle.net') {
         $strict_ch = $curl_strict_hdl;
         $legacy_ch = $curl_legacy_hdl;
+        $time = (float) run_type_mods(3, 3, 1, 1, 1);
     } else {
         report_error("BAD URL in get_headers_array");
     }
+
+    $deadline ??= doi_resolution_deadline($initial_host === 'hdl.handle.net');
+    if (doi_resolution_remaining_ms($deadline) <= 0) {
+        return false;
+    }
+    if ($last_url === $url) {
+        // Do not start a retry when its existing delay would exhaust the budget.
+        if (doi_resolution_remaining_ms($deadline) <= 5000) {
+            return false;
+        }
+        sleep(5);
+    }
+    $last_url = $url;
 
     $headers = [];
     $current_url = $url;
     $redirect_count = 0;
     $first_hop = true;
     $authenticated_chain = true;
+    $seen = [];
 
     while (true) {
+        $key = doi_resolution_redirect_key($current_url);
+        if (isset($seen[$key])) {
+            bot_debug_log('DOI/HDL redirect cycle detected');
+            return false;
+        }
+        $seen[$key] = true;
         /*
          * Every hop is attempted with normal verified TLS first.  If a
          * downstream historical HTTPS site cannot pass certificate/TLS
@@ -1056,7 +1125,13 @@ function get_headers_array(string $url): false|array {
         curl_setopt($strict_ch, CURLOPT_URL, $current_url);
         $used_ch = $strict_ch;
 
+        if (!doi_resolution_set_timeouts($strict_ch, $deadline, $time)) {
+            return false;
+        }
         if (bot_curl_exec_withFalse($strict_ch) === false) {
+            if (doi_resolution_remaining_ms($deadline) <= 0) {
+                return false;
+            }
             $transfer = bot_curl_last_transfer($strict_ch);
             $current_host = parse_url($current_url, PHP_URL_HOST);
             $current_host = is_string($current_host) ? mb_strtolower($current_host) : '';
@@ -1087,7 +1162,8 @@ function get_headers_array(string $url): false|array {
             );
 
             curl_setopt($legacy_ch, CURLOPT_URL, $current_url);
-            if (bot_curl_exec_withFalse($legacy_ch) === false) {
+            if (!doi_resolution_set_timeouts($legacy_ch, $deadline, $time) ||
+                bot_curl_exec_withFalse($legacy_ch) === false) {
                 return false;
             }
             /*
@@ -1099,6 +1175,9 @@ function get_headers_array(string $url): false|array {
             $used_ch = $legacy_ch;
         }
 
+        if (doi_resolution_remaining_ms($deadline) <= 0) {
+            return false;
+        }
         $redirect_url = curl_getinfo($used_ch, CURLINFO_REDIRECT_URL);
         if (!is_string($redirect_url) || $redirect_url === '') {
             return doi_headers_mark_transport_trust($headers, $authenticated_chain);
