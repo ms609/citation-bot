@@ -85,17 +85,6 @@ function gitpull_set_browser_nonce(string $nonce): void {
     ]);
 }
 
-function gitpull_clear_browser_nonce(): void {
-    $scheme = parse_url(public_base_url(), PHP_URL_SCHEME);
-    setcookie(GITPULL_CSRF_COOKIE, '', [
-        'expires' => time() - 3600,
-        'path' => gitpull_cookie_path(),
-        'secure' => $scheme === 'https',
-        'httponly' => true,
-        'samesite' => 'Strict',
-    ]);
-}
-
 /**
  * Render the deployment page and stop processing.
  */
@@ -139,6 +128,14 @@ function gitpull_browser_form(string $message, int $status): never {
     $nonce = gitpull_new_browser_nonce();
     gitpull_set_browser_nonce($nonce);
     gitpull_page($message, true, $status, $nonce);
+}
+
+function gitpull_result(string $message, int $status, bool $browserSubmission): never {
+    if ($browserSubmission) {
+        // Replace the submitted nonce with one that matches the new form.
+        gitpull_browser_form($message, $status);
+    }
+    gitpull_page($message, false, $status);
 }
 
 clearstatcache(true, LOCK_FILE);
@@ -188,7 +185,6 @@ if ($browserSubmission) {
         preg_match('~\A[a-f0-9]{64}\z~D', $csrfIn) === 1 &&
         hash_equals($csrfCookie, $csrfIn);
 
-    gitpull_clear_browser_nonce();
     unset($_POST['deploy_token'], $_POST['csrf_token'], $_POST['username']);
     unset($_REQUEST['deploy_token'], $_REQUEST['csrf_token'], $_REQUEST['username']);
     unset($_COOKIE[GITPULL_CSRF_COOKIE]);
@@ -220,11 +216,15 @@ if (!$tokenMatches) {
 
 $lockHandle = gitpull_open_lock();
 if ($lockHandle === false) {
-    gitpull_page('Unable to open deployment lock.', false, 503);
+    gitpull_result('Unable to open deployment lock.', 503, $browserSubmission);
 }
-if (!@flock($lockHandle, LOCK_EX | LOCK_NB)) {
+$would_block = 0;
+if (!@flock($lockHandle, LOCK_EX | LOCK_NB, $would_block)) {
     @fclose($lockHandle);
-    gitpull_page('Please try again - deployment already in progress', false, 409);
+    if ($would_block !== 1) {
+        gitpull_result('Unable to acquire deployment lock.', 503, $browserSubmission);
+    }
+    gitpull_result('The deployment lock is busy. Wait a few seconds, then try again.', 409, $browserSubmission);
 }
 
 $git_status = 200;
@@ -257,8 +257,4 @@ try {
     @fclose($lockHandle);
 }
 
-if ($browserSubmission) {
-    gitpull_browser_form($git_hub, $git_status);
-}
-
-gitpull_page($git_hub, false, $git_status);
+gitpull_result($git_hub, $git_status, $browserSubmission);
