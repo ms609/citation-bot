@@ -7,7 +7,7 @@
     "src/includes/DeploymentGit.php": "d90edf69:f1ede017:02268413:65e8f050:0a9633dc",
     "src/includes/request_security.php": "5adb2956:495e334f:8d2098aa:dce5b607:82860a1f",
     "src/includes/user_messages.php": "f5f51753:d68c14cc:1f24fd45:acdf763e:30e48558",
-    "src/includes/setup.php": "fcd6257e:7af437a9:0c99c206:632e9164:5febff3f",
+    "src/includes/setup.php": "97b46d7d:ca15d97b:5d08ca0d:65b10ee3:90924afc",
     "src/includes/PublicConfig.php": "cc6443e8:98bce31a:5fa1faf3:29b7dc9c:fe1160db",
     "src/includes/GadgetApi.php": "d75ce047:7d79c11d:6b91b025:1dd8e442:65a9d5fe",
     "src/includes/WikiUnicode.php": "bb3cf2fc:a03790f9:640a994c:514d79f0:3e0bb0e6",
