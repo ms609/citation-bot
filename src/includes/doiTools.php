@@ -1097,7 +1097,7 @@ function get_headers_array(string $url, ?float $deadline = null): false|array {
     while (true) {
         $key = doi_resolution_redirect_key($current_url);
         if (isset($seen[$key])) {
-            bot_debug_log('DOI/HDL redirect cycle detected');
+            bot_debug_log('DOI/HDL redirect cycle detected: ' . $url);
             return false;
         }
         $seen[$key] = true;
