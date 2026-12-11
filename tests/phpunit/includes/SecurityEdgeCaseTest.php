@@ -605,11 +605,11 @@ PHP;
 
         $this->assertStringContainsString("const LOCK_FILE = __DIR__ . '/../git_pull.lock';", $gitpull);
         $this->assertStringContainsString("\$git_pull_lock = dirname(__DIR__, 2) . '/git_pull.lock';", $setup);
-        $this->assertStringContainsString('flock($lockHandle, LOCK_EX | LOCK_NB)', $gitpull);
+        $this->assertStringContainsString('flock($lockHandle, LOCK_EX | LOCK_NB, $would_block)', $gitpull);
         $this->assertStringNotContainsString('@mkdir(LOCK_DIR', $gitpull);
         $this->assertStringContainsString('$git_status = 500;', $gitpull);
         $this->assertStringContainsString(
-            'gitpull_page($git_hub, false, $git_status);',
+            'gitpull_result($git_hub, $git_status, $browserSubmission);',
             $gitpull
         );
 

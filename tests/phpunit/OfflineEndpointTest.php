@@ -269,6 +269,45 @@ final class OfflineEndpointTest extends TestCase {
         unlink($state);
     }
 
+    public function testBusyDeploymentReturnsFreshBrowserFormAndConflictForAutomation(): void {
+        $path = '/tools/gitpull.php';
+        $token = str_repeat('a', 64);
+        $form = $this->request($path);
+        $this->assertSame(200, $form['status']);
+        $nonce_pattern = '~name="csrf_token" type="hidden" value="([a-f0-9]{64})"~';
+        $this->assertSame(1, preg_match($nonce_pattern, $form['body'], $matches));
+        $nonce = $matches[1];
+        $cookie_name = 'citation_bot_gitpull_csrf=';
+        $this->assertStringStartsWith($cookie_name . $nonce . ';', $form['headers']['set-cookie']);
+
+        $lock = fopen(self::$root . '/git_pull.lock', 'c+');
+        $this->assertIsResource($lock);
+        try {
+            // Ordinary bot requests hold a shared lock until they exit.
+            $this->assertTrue(flock($lock, LOCK_SH | LOCK_NB));
+            $fields = ['username' => 'deploy', 'deploy_token' => $token, 'csrf_token' => $nonce];
+            $busy = $this->request($path, $fields, ['Cookie: ' . $cookie_name . $nonce]);
+            $this->assertSame(409, $busy['status']);
+            $this->assertStringContainsString('The deployment lock is busy', $busy['body']);
+            $this->assertSame(1, preg_match($nonce_pattern, $busy['body'], $matches));
+            $replacement_nonce = $matches[1];
+            $this->assertNotSame($nonce, $replacement_nonce);
+            $replacement_cookie = $cookie_name . $replacement_nonce;
+            $this->assertStringStartsWith($replacement_cookie . ';', $busy['headers']['set-cookie']);
+
+            $fields['csrf_token'] = $replacement_nonce;
+            $retry = $this->request($path, $fields, ['Cookie: ' . $replacement_cookie]);
+            $this->assertSame(409, $retry['status']);
+
+            $automated = $this->request($path, [], ['X-Deploy-Token: ' . $token]);
+            $this->assertSame(409, $automated['status']);
+            $this->assertStringNotContainsString('<form', $automated['body']);
+            $this->assertArrayNotHasKey('set-cookie', $automated['headers']);
+        } finally {
+            fclose($lock);
+        }
+    }
+
     public function testBothEndpointsRejectMalformedDeployTokensWithoutChangingState(): void {
         $state = self::$root . '/citation-bot-rate-limit/big-run.json';
         $config = self::$root . '/env.php';

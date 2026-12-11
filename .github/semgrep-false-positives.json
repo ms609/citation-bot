@@ -11,7 +11,7 @@
     "src/includes/PublicConfig.php": "cc6443e8:98bce31a:5fa1faf3:29b7dc9c:fe1160db",
     "src/includes/GadgetApi.php": "d75ce047:7d79c11d:6b91b025:1dd8e442:65a9d5fe",
     "src/includes/WikiUnicode.php": "bb3cf2fc:a03790f9:640a994c:514d79f0:3e0bb0e6",
-    "src/gitpull.php": "43591f86:8321beb0:ad4db427:76b8d855:cd287d58"
+    "src/gitpull.php": "1399501b:583df086:1d1e97bd:270333bb:253729f0"
   },
   "findings": [
     {
