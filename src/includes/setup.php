@@ -150,6 +150,27 @@ function bot_debug_log_open_handle() {
     return $handle;
 }
 
+/** @param resource $handle */
+function bot_debug_log_try_lock($handle): bool {
+    // Logging is best effort: never queue indefinitely behind another writer.
+    $deadline = hrtime(true) + 100000000; // 100 ms
+    do {
+        $would_block = 0;
+        if (@flock($handle, LOCK_EX | LOCK_NB, $would_block)) {
+            return true;
+        }
+        if (!$would_block) {
+            return false;
+        }
+        $remaining = (int) floor(($deadline - hrtime(true)) / 1000);
+        if ($remaining <= 0) {
+            return false;
+        }
+        usleep(min(10000, $remaining));
+    } while (hrtime(true) < $deadline);
+    return false;
+}
+
 function bot_debug_log(string $log_this): void {
     if (function_exists('echoable')) {
         // Avoid making a new huge string, so do not combine
@@ -172,7 +193,7 @@ function bot_debug_log(string $log_this): void {
             return;
         }
         try {
-            if (!@flock($handle, LOCK_EX)) {
+            if (!bot_debug_log_try_lock($handle)) {
                 return;
             }
             if (@fseek($handle, 0, SEEK_END) === 0) {
