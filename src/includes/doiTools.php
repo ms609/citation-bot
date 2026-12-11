@@ -904,11 +904,18 @@ function check_doi_for_jstor(string $doi, Template $template): void {
     // extraction, so do not invent a |jstor= value here.
 }
 
-/** Monotonic wall-clock budget, shared by every attempt for one identifier. */
+/**
+ * Monotonic wall-clock budget, shared by every attempt for one identifier.
+ * @phpstan-impure
+ */
 function doi_resolution_deadline(bool $hdl = false): float {
     return hrtime(true) / 1000000000.0 + ($hdl ? 120.0 : 60.0);
 }
 
+/**
+ * Remaining time changes even when the deadline argument is unchanged.
+ * @phpstan-impure
+ */
 function doi_resolution_remaining_ms(float $deadline): int {
     return max(0, (int) floor(($deadline - hrtime(true) / 1000000000.0) * 1000));
 }
@@ -932,8 +939,8 @@ function doi_resolution_redirect_key(string $url): string {
         return explode('#', $url, 2)[0];
     }
     unset($parts['fragment']);
-    $parts['scheme'] = strtolower($parts['scheme'] ?? '');
-    $parts['host'] = strtolower($parts['host'] ?? '');
+    $parts['scheme'] = mb_strtolower($parts['scheme'] ?? '');
+    $parts['host'] = mb_strtolower($parts['host'] ?? '');
     if (($parts['scheme'] === 'https' && ($parts['port'] ?? null) === 443) ||
         ($parts['scheme'] === 'http' && ($parts['port'] ?? null) === 80)) {
         unset($parts['port']);
@@ -947,6 +954,7 @@ function doi_resolution_redirect_key(string $url): string {
  * Successful results include DOI_HEADER_TRUST_KEY, which records whether the
  * complete redirect chain was authenticated.
  *
+ * @param string $url Resolver URL.
  * @param float|null $deadline Shared monotonic deadline in seconds.
  * @return false|array<string|array<string>>
  */

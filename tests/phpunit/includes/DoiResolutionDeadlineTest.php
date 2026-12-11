@@ -3,11 +3,13 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__, 2) . '/testBaseClass.php';
 
+use PHPUnit\Framework\Assert;
+
 final class DoiResolutionDeadlineTest extends testBaseClass {
     public function testExpiredDeadlineDoesNotDispatch(): void {
         $this->with_function_stubs([
-            'bot_curl_exec_withFalse' => static function (): false {
-                self::fail('An expired deadline must not dispatch a transfer.');
+            'bot_curl_exec_withFalse' => static function (): never {
+                Assert::fail('An expired deadline must not dispatch a transfer.');
             },
         ], function (): void {
             self::assertFalse(get_headers_array('https://doi.org/10.1000/expired-budget-fixture', 0.0));
@@ -15,27 +17,35 @@ final class DoiResolutionDeadlineTest extends testBaseClass {
     }
 
     public function testTimeoutOptionsAreCappedAndResetForEachTransfer(): void {
-        $options = [];
-        $ch = curl_init();
-        if ($ch === false) {
-            self::fail('Unable to create cURL fixture.');
-        }
+        $calls = 0;
+        $ch = bot_curl_init(1.0, [], 1024);
         $this->with_function_stubs([
-            'curl_setopt_array' => static function (CurlHandle $handle, array $opts) use (&$options): bool {
-                $options[] = $opts;
+            'curl_setopt_array' => static function (CurlHandle $handle, array $opts) use ($ch, &$calls): bool {
+                Assert::assertSame($ch, $handle);
+                $timeout = $opts[CURLOPT_TIMEOUT_MS] ?? null;
+                $connect_timeout = $opts[CURLOPT_CONNECTTIMEOUT_MS] ?? null;
+                Assert::assertIsInt($timeout);
+                Assert::assertIsInt($connect_timeout);
+                ++$calls;
+                if ($calls === 1) {
+                    Assert::assertGreaterThan(0, $timeout);
+                    Assert::assertLessThanOrEqual(3000, $timeout);
+                    Assert::assertSame($timeout, $connect_timeout);
+                } else {
+                    Assert::assertSame(2, $calls);
+                    Assert::assertSame(BOT_HTTP_TIMEOUT * 1000, $timeout);
+                    Assert::assertSame(BOT_CONNECTION_TIMEOUT * 1000, $connect_timeout);
+                }
                 return true;
             },
-        ], function () use ($ch, &$options): void {
+        ], function () use ($ch, &$calls): void {
             self::assertFalse(doi_resolution_set_timeouts($ch, 0.0, 1.0));
-            self::assertSame([], $options);
+            self::assertSame(0, $calls);
             $deadline = hrtime(true) / 1000000000.0 + 3.0;
             self::assertTrue(doi_resolution_set_timeouts($ch, $deadline, 1.0));
-            self::assertGreaterThan(0, $options[0][CURLOPT_TIMEOUT_MS]);
-            self::assertLessThanOrEqual(3000, $options[0][CURLOPT_TIMEOUT_MS]);
-            self::assertSame($options[0][CURLOPT_TIMEOUT_MS], $options[0][CURLOPT_CONNECTTIMEOUT_MS]);
+            self::assertSame(1, $calls);
             self::assertTrue(doi_resolution_set_timeouts($ch, doi_resolution_deadline(), 1.0));
-            self::assertSame(BOT_HTTP_TIMEOUT * 1000, $options[1][CURLOPT_TIMEOUT_MS]);
-            self::assertSame(BOT_CONNECTION_TIMEOUT * 1000, $options[1][CURLOPT_CONNECTTIMEOUT_MS]);
+            self::assertSame(2, $calls);
         });
     }
 
@@ -48,7 +58,7 @@ final class DoiResolutionDeadlineTest extends testBaseClass {
                 return '';
             },
             'curl_getinfo' => static function (CurlHandle $handle, int $option) use (&$requests, $initial): string {
-                self::assertSame(CURLINFO_REDIRECT_URL, $option);
+                Assert::assertSame(CURLINFO_REDIRECT_URL, $option);
                 return $requests === 1 ? 'https://publisher.example/article' : $initial . '#section';
             },
             'bot_debug_log' => null,
@@ -77,7 +87,7 @@ final class DoiResolutionDeadlineTest extends testBaseClass {
         $deadlines = [];
         $this->with_function_stubs([
             'get_headers_array' => static function (string $url, ?float $deadline = null) use (&$deadlines): false {
-                self::assertNotNull($deadline);
+                Assert::assertNotNull($deadline);
                 $deadlines[] = $deadline;
                 return false;
             },
@@ -85,11 +95,11 @@ final class DoiResolutionDeadlineTest extends testBaseClass {
         ], function () use (&$deadlines): void {
             self::assertNull(is_doi_works('10.1000/deadline-retry-fixture'));
             self::assertCount(3, $deadlines);
-            self::assertSame([$deadlines[0], $deadlines[0], $deadlines[0]], $deadlines);
+            self::assertCount(1, array_unique($deadlines, SORT_REGULAR));
             $deadlines = [];
             self::assertNull(is_hdl_works('12345/deadline-retry-fixture'));
             self::assertCount(2, $deadlines);
-            self::assertSame($deadlines[0], $deadlines[1]);
+            self::assertCount(1, array_unique($deadlines, SORT_REGULAR));
         });
     }
 
