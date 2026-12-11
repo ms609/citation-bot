@@ -14,7 +14,7 @@ Every Monday the workflow runs 800,000 generated cases on `master`, 400,000 for 
 
 The harness checks that parsing and serializing preserves citation values across parameter orders, multiline spacing and piped links. It tests empty, omitted and zero-valued fields, as well as arbitrary parameter bytes. Failures include the input as base64 and a `--case` command that replays the individual case. For a seeded run, you can omit `--case` to rerun all cases through the failure and investigate state left by earlier cases.
 
-Run locally with PHP 8.4 or 8.6 and mbstring.
+Run locally with PHP 8.4.27 or later within PHP 8.4, or PHP 8.6.0 or later within PHP 8.6, plus mbstring. PHP 8.5 is not supported.
 
 ```bash
 php tools/fuzz_citations.php             # Random seed, 10,000 cases per target

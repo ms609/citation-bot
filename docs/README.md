@@ -37,7 +37,7 @@
 
 [![Project Status: Inactive - The project has reached a stable, usable state but is no longer being actively developed; support/maintenance will be provided as time allows.](https://www.repostatus.org/badges/latest/inactive.svg)](https://www.repostatus.org/#inactive)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
-[![PHP ](https://img.shields.io/badge/PHP-8.4-blue.svg)](https://www.php.net)
+[![PHP](https://img.shields.io/badge/PHP-8.4.27%2B_or_8.6.0%2B-blue.svg)](https://www.php.net)
 [![GitHub issues](https://img.shields.io/github/issues/ms609/citation-bot.svg)](https://github.com/ms609/citation-bot/issues)
 [![codecov](https://codecov.io/gh/ms609/citation-bot/branch/master/graph/badge.svg)](https://app.codecov.io/gh/ms609/citation-bot)
 
@@ -340,7 +340,8 @@ Includes (under `src/includes/`):
 
 ## Deployment
 
-The bot requires PHP >= 8.4.
+The bot requires PHP >= 8.4.27 and < 8.5, or PHP >= 8.6.0 and < 8.7,
+matching the constraint in `composer.json`. PHP 8.5 is not supported.
 
 To run the bot from a new environment, create `env.php` in the repository root
 from `env.php.example`, set the needed authentication tokens, and make sure
@@ -408,8 +409,7 @@ Then the bot can be run such as:
 
     /usr/bin/php ./src/process_page.php "Covid Watch|Water|COVID-19_apps" --slow --savetofiles
 
-The command line tool will also accept `page_list.txt` and `page_list2.txt` as page names.  In those cases the bot expects a file of such name to contain a single line of | separated page names.  This code requires PHP 8.4 with the following extensions installed: curl, mbstring, xml (SimpleXML). Additional extensions may be needed for development tools and test coverage.
-
+The command line tool will also accept `page_list.txt` and `page_list2.txt` as page names.  In those cases the bot expects a file of such name to contain a single line of | separated page names.  This code requires PHP 8.4.27 or later within PHP 8.4, or PHP 8.6.0 or later within PHP 8.6 (PHP 8.5 is not supported), with the following extensions installed: curl, mbstring, xml (SimpleXML). Additional extensions may be needed for development tools and test coverage.
 Command line parameters:
 
 - `--slow` - retrieve bibcodes and expand URLs
