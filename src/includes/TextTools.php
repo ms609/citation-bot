@@ -1653,10 +1653,10 @@ function can_safely_modify_dashes(string $value): bool {
             && (mb_substr_count($value, "<") === 0) // <span></span> stuff
             && (mb_stripos($value, 'CITATION_BOT_PLACEHOLDER') === false)
             && (mb_strpos($value, "(") === false)
-            && (preg_match('~(?:[a-zA-Z].*\s|\s.*[a-zA-Z])~u', mb_trim($value)) !== 1) // Spaces and letters
+            && (preg_match('~(?:\p{L}.*\s|\s.*\p{L})~u', mb_trim($value)) !== 1) // Spaces and letters
             && ((mb_substr_count($value, '-') + mb_substr_count($value, '–') + mb_substr_count($value, ',') + mb_substr_count($value, 'dash')) < 3) // This line helps us ignore with 1-5–1-6 stuff
-            && (preg_match('~^[a-zA-Z]+[0-9]*.[0-9]+$~u', $value) !== 1) // A-3, A3-5 etc.   Use "." for generic dash
-            && (preg_match('~^\d{4}\-[a-zA-Z]+$~u', $value) !== 1); // 2005-A used in {{sfn}} junk
+            && (preg_match('~^[\p{L}\p{M}]+\d*.\d+$~u', $value) !== 1) // A-3, A3-5 etc.   Use "." for generic dash
+            && (preg_match('~^\d{4}\-[\p{L}\p{M}]+$~u', $value) !== 1); // 2005-A used in {{sfn}} junk
 }
 
 function str_i_same(string $str1, string $str2): bool {

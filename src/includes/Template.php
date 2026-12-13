@@ -2847,7 +2847,8 @@ final class Template
                     $this->forget('p');
                     $this->forget('at');
 
-                    if (preg_match("~^(\d+)[-–—‒]+(\d+)$~u", $value, $newpagenos)) {
+                    // Only expand endpoints PHP can parse in full as decimal integers.
+                    if (preg_match("~^([0-9]+)[-–—‒]+([0-9]+)$~u", $value, $newpagenos)) {
                         $first_page = (int) $newpagenos[1];
                         $last_page = (int) $newpagenos[2];
                         if ($last_page < $first_page) {
@@ -7894,7 +7895,7 @@ final class Template
                             $this->set($param, $value);
                         }
                     }
-                    if (!preg_match("~^[A-Za-z ]+\-~", $value) && preg_match(REGEXP_TO_EN_DASH, $value) && can_safely_modify_dashes($value) && $pmatch[1] !== 'page') {
+                    if (!preg_match("~^[\p{L}\p{M} ]+\-~u", $value) && preg_match(REGEXP_TO_EN_DASH, $value) && can_safely_modify_dashes($value) && $pmatch[1] !== 'page') {
                         $this->mod_dashes = true;
                         report_modification("Upgrading to en-dash in " . echoable($param) . " parameter");
                         $value = preg_replace(REGEXP_TO_EN_DASH, REGEXP_EN_DASH, $value);
