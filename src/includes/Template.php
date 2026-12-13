@@ -3998,18 +3998,21 @@ final class Template
             }
             $parameter_list = array_reverse($parameter_list); // Longer things first
 
+            $separator = '(?:\h*[:：＝]\h*|\h+-?\h*|[+-](?=[0-9]))';
             foreach ($parameter_list as $parameter) {
-                if (mb_strpos($parameter, '#') === false && $parameter === mb_strtolower($parameter) && preg_match('~^(' . preg_quote($parameter, '~') . '(?: -|:| )\s*)~iu', $dat, $match)) {
-                    // Avoid adding "URL" instead of "url"
-                    $parameter_value = mb_trim(mb_substr($dat, mb_strlen($match[1])));
-                    report_add("Found " . echoable($parameter) . " floating around in template; converted to parameter");
-                    $this->add_if_new($parameter, $parameter_value);
-                    $numSpaces = preg_match_all('~[\s]+~', $parameter_value);
-                    if ($numSpaces < 4) {
+                // Match the delimiter separately from the value. A parameter
+                // prefix alone (as in "pageant" or "authorité") is not a key.
+                if ($parameter === mb_strtolower($parameter) &&
+                    preg_match('~^' . preg_quote($parameter, '~') . $separator . '(.+)$~iuD', $dat, $match)) {
+                    $parameter_value = mb_trim($match[1]);
+                    if ($parameter_value !== '' && ($this->get3($parameter) === $parameter_value ||
+                        ($this->blank($parameter) && $this->add_if_new($parameter, $parameter_value)))) {
+                        report_add("Found " . echoable($parameter) . " floating around in template; converted to parameter");
                         $dat = '';
-                        $p->val = '';
-                        break;
                     }
+                    // Do not retry rejected or conflicting values as another field.
+                    $p->val = $dat;
+                    continue 2;
                 }
                 $para_len = mb_strlen($parameter);
                 if ($para_len < 3) {
@@ -4059,12 +4062,11 @@ final class Template
                 ((float) $shortest + 1.0 < $shortish || // No close competitor
                 mb_strlen($closest) > mb_strlen($comp))
             ) {
-                // remove leading spaces or hyphens (which may have been typoed for an equals)
-                if (preg_match("~^[ \\-+]*(.+)~", (string) mb_substr($dat, mb_strlen($closest)), $match)) {
-                    // Cast false to string
-                    $this->add_if_new($closest, $match[1] /* . " [$shortest / $comp = $shortish]"*/);
-                    $replace_pos = mb_strrpos($dat, $match[1]) + mb_strlen($match[1]);
-                    $dat = mb_trim(mb_substr($dat, $replace_pos));
+                // A spelling guess still needs a boundary and a successful write.
+                $tail = mb_substr($dat, mb_strlen($closest));
+                if ($closest !== '' && preg_match('~^' . $separator . '(.+)$~uD', $tail, $match) &&
+                    $this->blank($closest) && $this->add_if_new($closest, mb_trim($match[1]))) {
+                    $dat = '';
                 }
             } elseif (preg_match("~(?<!\d)(\d{10})(?!\d)~", str_replace([" ", "-"], "", $dat), $match)) {
                 $the_isbn = mb_str_split($match[1]);

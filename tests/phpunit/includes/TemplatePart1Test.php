@@ -18,7 +18,8 @@ final class TemplatePart1Test extends testBaseClass {
 
     public function testLotsOfFloatersChecksJournal(): void {
         $text_in = '{{cite journal|isssue 3 volumee 5 | tittle Love|journall Dog|series Not mine today|chapte cows|this is random stuff | zauthor Joe }}';
-        $text_out = '{{cite journal| journal=L Dog | series=Not mine today |isssue 3 volumee 5 | tittle Love|chapte cows|this is random stuff | zauthor Joe }}';
+        // Preserve journall Dog rather than treating the extra l as part of a journal value.
+        $text_out = '{{cite journal| series=Not mine today |isssue 3 volumee 5 | tittle Love|journall Dog|chapte cows|this is random stuff | zauthor Joe }}';
         $prepared = $this->prepare_citation($text_in);
         $this->assertSame($text_out, $prepared->parsed_text());
     }
