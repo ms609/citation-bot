@@ -731,6 +731,36 @@ function url_simplify(string $url): string {
     return str_ireplace('https', 'http', $url);
 }
 
+/** A navigation label on a National Academies Press reader is not a work title. */
+function is_nap_reader_placeholder_title(string $title, string $url, bool $is_chapter = false): bool {
+    $parts = parse_url($url);
+    if ($parts === false || !isset($parts['scheme'], $parts['host'], $parts['path']) ||
+        isset($parts['user']) || isset($parts['pass']) ||
+        preg_match('~\A(?:www\.)?(?:nap\.edu|(?:nap\.)?nationalacademies\.org)\.?\z~i', $parts['host']) !== 1 ||
+        preg_match('~\A/read/[0-9]+(?:/|\z)~', $parts['path']) !== 1) {
+        return false;
+    }
+    $default_port = match (mb_strtolower($parts['scheme'])) {
+        'http' => 80,
+        'https' => 443,
+        default => null,
+    };
+    if ($default_port === null || ($parts['port'] ?? $default_port) !== $default_port) {
+        return false;
+    }
+    // Validate before Citoid changes the template type, even on a redirect.
+    $title = normalize_metadata_value(clean_citoid_title($title));
+    if ($is_chapter) {
+        $title = strip_chapter_number($title);
+    }
+    // Match the rendered title, including formatting and entities resolved by the importer.
+    $label = strip_tags(wikify_external_text($title));
+    $label = safe_preg_replace('~[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\x{FFFC}]~u', '', $label);
+    // Markup or entities can hide a suffix until the label is rendered.
+    $label = clean_citoid_title(normalize_metadata_value($label));
+    return preg_match("~\A[\s']*Read[\s'.,;]*\z~iu", $label) === 1;
+}
+
 /** URL scheme and host are case-insensitive; path, query and fragment are not. */
 function citation_urls_equivalent(string $left, string $right): bool {
     if ($left === $right) {

@@ -15,6 +15,30 @@ const DOI_BAD_ENDS2 = ['/abstract', '/full', '/pdf', '/epdf', '/asset/', '/summa
 
 // ============================================= String/Text functions ======================================
 
+/** Keep response validation and Template::add_if_new() in sync. */
+function normalize_metadata_value(string $value): string {
+    // U+200B can mark a word boundary in Thai and must remain invisible.
+    $value = safe_preg_replace('~[\x{2000}-\x{200A}\x{00A0}\x{202F}\x{205F}\x{3000}]~u', ' ', $value); // Non-standard spaces
+    $value = safe_preg_replace("~^\xE2\x80\x8B~", " ", $value); // Zero-width at start
+    $value = safe_preg_replace("~\xE2\x80\x8B$~", " ", $value); // Zero-width at end
+    $value = safe_preg_replace('~[\t\n\r\0\x0B]~u', ' ', $value); // tabs, linefeeds, null bytes
+    $value = safe_preg_replace('~  +~u', ' ', $value); // multiple spaces
+    $value = safe_preg_replace('~&#124;$~u', ' ', $value); // Ends with pipe
+    $value = safe_preg_replace('~^&#124;~u', ' ', $value); // Starts with pipe
+    return mb_trim($value);
+}
+
+function strip_chapter_number(string $value): string {
+    return safe_preg_replace('~^\[\d+\]\s*~', '', $value);
+}
+
+/** Apply the Citoid title cleanup in import order. */
+function clean_citoid_title(string $title): string {
+    $title = safe_preg_replace('~\s*\(pdf\)$~i', '', $title);
+    $title = safe_preg_replace('~^\(pdf\)\s*~i', '', $title);
+    return safe_preg_replace('~ \- ProQuest\.?~i', '', $title);
+}
+
 /**
  * Convert external formatting to wiki style. Return an empty string if MathML cannot be converted.
  */
