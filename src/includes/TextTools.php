@@ -451,6 +451,10 @@ function titles_are_dissimilar(string $inTitle, string $dbTitle): bool {
     // Keep the original labels for identity checks before accent folding.
     $inSpaced = normalize_unicode_nfc(html_entity_decode($inTitle, ENT_COMPAT | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8'));
     $dbSpaced = normalize_unicode_nfc(html_entity_decode($dbTitle, ENT_COMPAT | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8'));
+    // Compare equivalent separators before stripping prefixes such as "The ".
+    // Keep the original citation text untouched.
+    $inSpaced = safe_preg_replace('~\p{Zs}+~u', ' ', $inSpaced);
+    $dbSpaced = safe_preg_replace('~\p{Zs}+~u', ' ', $dbSpaced);
     // always decode new data
     $dbTitle = titles_simple(htmlspecialchars($dbSpaced, ENT_COMPAT | ENT_SUBSTITUTE | ENT_HTML5, "UTF-8"));
     // old data both decoded and not
