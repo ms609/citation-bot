@@ -1047,18 +1047,20 @@ function title_capitalization(string $in, bool $caps_after_punctuation): string 
         }
     }
 
+    // Treat accented Latin letters like their decomposed equivalents.
+    // Do not promote Greek symbols such as β in scientific titles.
     if ($caps_after_punctuation || (mb_substr_count($in, '.') / mb_strlen($in)) > .07) {
         // When there are lots of periods, then they probably mark abbreviations, not sentence ends
         // We should therefore capitalize after each punctuation character.
         // The abbreviations "s. str." and "s. l." (sensu stricto, sensu lato) and "str." (street) do not end a sentence
-        $new_case = safe_preg_replace_callback("~(?<![\\s(\\[]s)(?<![\\s(\\[.]str)(?<![\\s(\\[]s\\. l)(?<![\\s(\\[]s\\.l)(?<!\\bsp\\. nov)(?<!\\bgen\\. nov)(?<!\\bsubsp\\. nov)(?<!\\bn\\.sp)[?.:!/]\\s+[a-z]~u", // Capitalize after punctuation, but not after taxonomic abbreviations
+        $new_case = safe_preg_replace_callback("~(?<![\\s(\\[]s)(?<![\\s(\\[.]str)(?<![\\s(\\[]s\\. l)(?<![\\s(\\[]s\\.l)(?<!\\bsp\\. nov)(?<!\\bgen\\. nov)(?<!\\bsubsp\\. nov)(?<!\\bn\\.sp)[?.:!/]\\s+(?=\p{Latin})\p{Ll}~u", // Capitalize after punctuation, but not after taxonomic abbreviations
             static function (array $matches): string {
-                return mb_strtoupper($matches[0]);
+                return mb_convert_case($matches[0], MB_CASE_UPPER_SIMPLE, 'UTF-8');
             },
             $new_case);
-        $new_case = safe_preg_replace_callback("~(?<!<)/[a-z]~u", // Capitalize after slash unless part of ending html tag
+        $new_case = safe_preg_replace_callback("~(?<!<)/(?=\p{Latin})\p{Ll}~u", // Capitalize after slash unless part of ending html tag
             static function (array $matches): string {
-                return mb_strtoupper($matches[0]);
+                return mb_convert_case($matches[0], MB_CASE_UPPER_SIMPLE, 'UTF-8');
             },
             $new_case);
         // But not "Ann. Of...." which seems to be common in journal titles
@@ -1066,9 +1068,9 @@ function title_capitalization(string $in, bool $caps_after_punctuation): string 
     }
 
     $new_case = safe_preg_replace_callback(
-        "~ \([a-z]~u", // uppercase after parenthesis
+        "~ \((?=\p{Latin})\p{Ll}~u", // uppercase after parenthesis
         static function (array $matches): string {
-            return mb_strtoupper($matches[0]);
+            return mb_convert_case($matches[0], MB_CASE_UPPER_SIMPLE, 'UTF-8');
         },
         mb_trim($new_case)
     );
