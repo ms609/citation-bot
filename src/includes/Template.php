@@ -2775,6 +2775,14 @@ final class Template
                     // locator uses a different decimal numeral script.
                     return false;
                 }
+                // Containment below understands ASCII labels only. An incoming
+                // range must not replace an editor's more specific Unicode locator.
+                if ($all_page_values !== '' && !is_placeholder_bib_locator($all_page_values) &&
+                    !str_i_same($all_page_values, 'no') && !str_i_same($all_page_values, 'none') &&
+                    str_replace($en_dash, $en_dash_X, $value) !== $value &&
+                    preg_match('~(?![a-zA-Z])[\p{L}\p{M}]~u', $all_page_values . $value) === 1) {
+                    return false;
+                }
                 if (
                     $this->blank(PAGE_ALIASES) || // no page yet set
                     $all_page_values === "" ||
