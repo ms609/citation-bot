@@ -3,10 +3,10 @@
 # This supplements Toolforge's default lighttpd configuration.
 # Do not add credentials or other secrets to this file.
 
-# Keep logs clean from bogus requests
+# Allow larger HTTP request headers to reduce size-related errors
 server.max-request-field-size = 65535
 
-# Block access to non-API files
+# Block direct web access to PHP configuration and internal includes
 $HTTP["url"] =~ "/\.user\.ini($|/)" {
     url.access-deny = ( "" )
 }
@@ -24,7 +24,8 @@ $HTTP["url"] =~ "^/(process_page|category|linked_pages|resume)\.php$" {
     )
 }
 
-# Normal PHP server cannot be changed, so create our own
+# Configure a separate FastCGI backend (PHP request handler)
+# because Toolforge's default handler cannot be modified
 fastcgi.map-extensions = ( ".php" => ".php8" )
 
 fastcgi.server += ( ".php8" =>
