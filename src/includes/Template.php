@@ -9400,6 +9400,53 @@ final class Template
         return $could_set;
     }
 
+    /** @return array{int, int}|null Editor number and position within the name. */
+    private static function editor_field_order(string $name): ?array {
+        if (!preg_match('~^editor([1-9]\d*)?(?:-(last|surname|first|given|forename|initials|link|mask)([1-9]\d*)?)?$~D', $name, $parts)) {
+            return null;
+        }
+        if (isset($parts[3]) && $parts[1] !== '') {
+            return null; // Two numbers do not identify a single editor.
+        }
+        $number = (int) ($parts[3] ?? $parts[1] ?? '');
+        $order = match ($parts[2] ?? '') {
+            'first', 'given', 'forename', 'initials' => 1,
+            'link' => 2,
+            'mask' => 3,
+            default => 0,
+        };
+        return [max(1, $number), $order];
+    }
+
+    // Use the existing editor block even when an author follows it. Only the new
+    // field moves. No existing fields are sorted, renamed or renumbered.
+    private function editor_prior_position(string $name): ?int {
+        $target = self::editor_field_order($name);
+        if ($target === null) {
+            return null;
+        }
+        $same_before = null;
+        $same_after = null;
+        $previous = null;
+        $next = null;
+        foreach (array_values($this->param) as $position => $parameter) {
+            $current = self::editor_field_order($parameter->param);
+            if ($current === null) {
+                continue;
+            }
+            if ($current[0] < $target[0]) {
+                $previous = $position;
+            } elseif ($current[0] > $target[0]) {
+                $next ??= $position - 1;
+            } elseif ($current[1] < $target[1]) {
+                $same_before = $position;
+            } else {
+                $same_after ??= $position - 1;
+            }
+        }
+        return $same_before ?? $same_after ?? $previous ?? $next;
+    }
+
     public function set(string $par, string $val): bool {
         if ($par === '') {
             report_error('null parameter passed to set with value of ' . echoable($val));
@@ -9425,7 +9472,8 @@ final class Template
             return true;
         }
 
-        $insert_after = prior_parameters($par);
+        $editor_position = str_starts_with($par, 'editor') ? $this->editor_prior_position($par) : null;
+        $insert_after = $editor_position === null ? prior_parameters($par) : [];
         $prior_pos_best = -1;
         foreach (array_reverse($insert_after) as $after) {
             $after_key = $this->get_param_key($after);
@@ -9442,7 +9490,7 @@ final class Template
                 }
             }
         }
-        $prior_pos = $prior_pos_best;
+        $prior_pos = $editor_position ?? $prior_pos_best;
         if ($p->post !== '' && ($prior_pos + 1) === count($this->param)) {
             // Often templates are {{cite this|x=y |a=b |l=m}}  with last space missing
             $last = array_key_last($this->param);

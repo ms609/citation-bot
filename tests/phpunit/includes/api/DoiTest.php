@@ -1802,10 +1802,10 @@ final class DoiTest extends testBaseClass {
     public static function doiJsonEditorsProvider(): array {
         $person = ['given' => 'Jane', 'family' => 'Smith'];
         return [
-            'given and family' => ['{{cite book}}', [$person], '{{cite book| editor-first1=Jane | editor-last1=Smith }}'],
+            'given and family' => ['{{cite book}}', [$person], '{{cite book| editor-last1=Smith | editor-first1=Jane }}'],
             'given only' => ['{{cite book}}', [['given' => 'Prince']], '{{cite book| editor1=Prince }}'],
             'literal name' => ['{{cite book}}', [['literal' => 'Example Consortium']], '{{cite book| editor1=Example Consortium }}'],
-            'malformed entries do not consume a number' => ['{{cite book}}', [null, 'invalid', $person], '{{cite book| editor-first1=Jane | editor-last1=Smith }}'],
+            'malformed entries do not consume a number' => ['{{cite book}}', [null, 'invalid', $person], '{{cite book| editor-last1=Smith | editor-first1=Jane }}'],
             'invalid given field cannot become citation text' => ['{{cite book}}', [['given' => ['bad'], 'family' => 'Smith']], '{{cite book| editor-last1=Smith }}'],
             'rejected contributor stops the list' => ['{{cite book}}', [['literal' => 'author'], $person], '{{cite book}}'],
             'existing editor is preserved' => ['{{cite book|editor=Original Editor}}', [$person], '{{cite book|editor=Original Editor}}'],
