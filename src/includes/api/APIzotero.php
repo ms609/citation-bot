@@ -1293,7 +1293,10 @@ final class Zotero {
 
         // Check each title independently, before adding any response metadata.
         foreach (['title', 'bookTitle'] as $field) {
-            if (isset($result->{$field}) && is_zotero_exact_bad_title($result->{$field})) {
+            $is_chapter = $field === 'title' && isset($result->bookTitle);
+            if (isset($result->{$field}) && (is_zotero_exact_bad_title($result->{$field}) ||
+                is_nap_reader_placeholder_title($result->{$field}, $url, $is_chapter) ||
+                (is_string($result->url ?? null) && is_nap_reader_placeholder_title($result->{$field}, $result->url, $is_chapter)))) {
                 report_info('Received invalid title data for URL ' . echoable($url));
                 return;
             }
@@ -1879,15 +1882,10 @@ final class Zotero {
             return;
         }
 
-        if (isset($result->bookTitle)) {
-            $result->bookTitle = safe_preg_replace('~\s*\(pdf\)$~i', '', $result->bookTitle);
-            $result->bookTitle = safe_preg_replace('~^\(pdf\)\s*~i', '', $result->bookTitle);
-            $result->bookTitle = safe_preg_replace('~ \- ProQuest\.?~i', '', $result->bookTitle);
-        }
-        if (isset($result->title)) {
-            $result->title = safe_preg_replace('~\s*\(pdf\)$~i', '', (string) $result->title);
-            $result->title = safe_preg_replace('~^\(pdf\)\s*~i', '', $result->title);
-            $result->title = safe_preg_replace('~ \- ProQuest\.?~i', '', $result->title);
+        foreach (['title', 'bookTitle'] as $field) {
+            if (isset($result->{$field})) {
+                $result->{$field} = clean_citoid_title((string) $result->{$field});
+            }
         }
 
         if (mb_strpos($url, 'biodiversitylibrary.org') !== false) {

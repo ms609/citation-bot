@@ -1478,6 +1478,14 @@ final class Template
         return false;
     }
 
+    private static function strip_page_prefix(string $value): string {
+        // P10:1–P10:42 is an article locator.
+        if (preg_match('~^p\d+\s*:\s*\d~ui', $value)) {
+            return $value;
+        }
+        return safe_preg_replace('~^(?i)pp?\.?(?:\s+|(?=\d))~u', '', $value);
+    }
+
     /** Collapse only ranges whose two ASCII numeric endpoints are identical. */
     private static function collapse_single_page_range(string $value): string {
         if (preg_match('~\A([0-9]+)\h*(?:--?|[–—‒‐‑]|&ndash;|&mdash;|&#8211;|&#8212;|&#x2013;|&#x2014;)\h*\1\z~u', $value, $matches) === 1) {
@@ -1494,16 +1502,7 @@ final class Template
      */
     public function add_if_new(string $param_name, string $value, string $api = '', bool $literal_author = false,
         bool $verified_title = false, bool $verified_publisher_location = false): bool {
-        // Clean up weird stuff from CrossRef etc.
-        // U+200B can mark a word boundary in Thai and must remain invisible.
-        $value = safe_preg_replace('~[\x{2000}-\x{200A}\x{00A0}\x{202F}\x{205F}\x{3000}]~u', ' ', $value); // Non-standard spaces
-        $value = safe_preg_replace("~^\xE2\x80\x8B~", " ", $value); // Zero-width at start
-        $value = safe_preg_replace("~\xE2\x80\x8B$~", " ", $value); // Zero-width at end
-        $value = safe_preg_replace('~[\t\n\r\0\x0B]~u', ' ', $value); // tabs, linefeeds, null bytes
-        $value = safe_preg_replace('~  +~u', ' ', $value); // multiple spaces
-        $value = safe_preg_replace('~&#124;$~u', ' ', $value); // Ends with pipe
-        $value = safe_preg_replace('~^&#124;~u', ' ', $value); // Starts with pipe
-        $value = mb_trim($value);
+        $value = normalize_metadata_value($value);
         if ($value === '' || $value === '--' || $value === '-') {
             return false;
         }
@@ -1642,6 +1641,17 @@ final class Template
         }
 
         /** @psalm-assert string $param_name */
+
+        // DOI and other importers can add a chapter without going through Citoid.
+        $is_chapter = in_array($param_name, CHAPTER_ALIASES, true);
+        if ($param_name === 'title' || $is_chapter) {
+            foreach (['url', ...CHAPTER_URL_ALIASES] as $url_field) {
+                $url = $this->get_without_comments_and_placeholders($url_field);
+                if ($url !== '' && is_nap_reader_placeholder_title($value, $url, $is_chapter)) {
+                    return false;
+                }
+            }
+        }
 
         if ($api) {
             $this->record_api_usage($api, $param_name);
@@ -2437,7 +2447,7 @@ final class Template
                 if (!$this->blank('book-title') && $this->has('title')) {
                     return false;
                 }
-                $value = preg_replace('~^\[\d+\]\s*~', '', $value); // Remove chapter numbers
+                $value = strip_chapter_number($value);
                 if ($this->blank(CHAPTER_ALIASES)) {
                     $value = wikify_external_text($value);
                     return $value !== '' && $this->add($param_name, $value);
@@ -2461,7 +2471,7 @@ final class Template
                         }
                     }
                 } // TODO - check for things that should be swapped etc.
-                $value = preg_replace('~^\[\d+\]\s*~', '', $value); // Remove chapter numbers
+                $value = strip_chapter_number($value);
                 if ($this->blank(CHAPTER_ALIASES)) {
                     $value = wikify_external_text($value);
                     return $value !== '' && $this->add($param_name, $value);
@@ -2483,7 +2493,7 @@ final class Template
                         }
                     }
                 } // TODO - check for things that should be swapped etc.
-                $value = preg_replace('~^\[\d+\]\s*~', '', $value); // Remove chapter numbers
+                $value = strip_chapter_number($value);
                 if ($this->blank(CHAPTER_ALIASES)) {
                     $value = wikify_external_text($value);
                     return $value !== '' && $this->add($param_name, $value);
@@ -2684,9 +2694,19 @@ final class Template
                 // Some DOI providers use CSL-JSON "page" for the journal issue label,
                 // e.g. "No 1 (April 2026)". Never treat it as an article locator:
                 // it can otherwise overwrite a valid range such as pages=1–13.
+                // German issue labels include "Bd. 5 Nr. 1 (1999): ...".
+                // Classify a copy before the preprint rule can replace an existing range.
+                $page_label = $value;
+                for ($i = 0; $i < 3 && str_contains($page_label, '&'); $i++) {
+                    $page_label = html_entity_decode($page_label, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8');
+                }
+                $page_label = self::strip_page_prefix(mb_trim(strip_tags($page_label)));
                 if (
-                    preg_match('~^(?:no\.?|issue|number)\s*[#:]?\s*\d+\b~iu', $value) ||
-                    preg_match('~^vol(?:ume)?\.?\s*\d+\s*[,;]?\s*(?:no\.?|issue)\s*\d+\b~iu', $value)
+                    preg_match('~^(?:no\.?|issue|number)\s*[#:]?\s*\d+\b~iu', $page_label) ||
+                    preg_match('~^vol(?:ume)?\.?\s*\d+\s*[,;]?\s*(?:no\.?|issue)\s*\d+\b~iu', $page_label) ||
+                    preg_match('~^(?:bd\.?|band)\s*\d+[a-z]?\s*(?:\(\d{4}\)\s*)?[,;/–—-]?\s*(?:nr\.?|nummer|heft)\s*[#:]?\s*s?\d+[a-z]?\b~iu', $page_label) ||
+                    preg_match('~^(?:nr\.|nr(?=\s)|nummer\b|heft\b)\s*[#:]?\s*\d+[a-z]?\b~iu', $page_label) ||
+                    preg_match('~^(?:bd\.|bd(?=\s)|band\b)\s*\d+[a-z]?\s*(?:\(\d{4}\)|/\s*\d{4}\b|[:;,]|\z)~iu', $page_label)
                 ) {
                     return false;
                 }
@@ -7822,9 +7842,7 @@ final class Template
                         $this->forget($param);
                         return;
                     }
-                    if (!preg_match('~^p\d+\s*:\s*\d~ui', $value)) { // P10:1–P10:42 is an article locator, not a "p" page prefix
-                        $value = safe_preg_replace('~^(?i)pp?\.?(?:\s+|(?=\d))~u', '', $value);
-                    }
+                    $value = self::strip_page_prefix($value);
                     $this->set($param, $value);
                     if (str_i_same('n.p', $value)) {
                         $this->set($param, 'n.p.'); // clean up after REMOVE_PERIOD
