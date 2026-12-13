@@ -31,12 +31,16 @@ function pubmed_item_name(SimpleXMLElement $item): string {
  * @return array{0: string, 1: string, 2: string}|null  [whole match, surname, initials]
  */
 function pubmed_split_author_name(string $name): ?array {
-    $name = safe_preg_replace('~\p{Zs}+~u', ' ', normalize_unicode_nfc($name));
-    if (preg_match("~(.*) ([\w\p{M}-]+)$~u", $name, $names) !== 1) {
+    $name = pubmed_normalize_author_name($name);
+    if (preg_match("~(.+) ([\w\p{M}‐‑-]+)$~u", $name, $names) !== 1) {
         return null;
     }
     $first = mb_trim(safe_preg_replace('~(\p{Lu}\p{M}*)(?=\p{Lu})~u', '$1. ', $names[2]));
     return [$names[0], $names[1], $first];
+}
+
+function pubmed_normalize_author_name(string $name): string {
+    return mb_trim(safe_preg_replace('~\p{Zs}+~u', ' ', normalize_unicode_nfc($name)));
 }
 
 function pubmed_document_has_items(SimpleXMLElement $document): bool {
@@ -143,7 +147,8 @@ function entrez_api(array $ids, array &$templates, string $db): void {    // Poi
                                 $i = 0;
                                 foreach ($item->Item as $subItem) {
                                     $item_name = pubmed_item_name($subItem);
-                                    $subItem = (string) $subItem;
+                                    // Suffix detection and the personal-name check both depend on spaces.
+                                    $subItem = pubmed_normalize_author_name((string) $subItem);
                                     if (preg_match('~^\d~', $subItem)) { // Author started with a number, skip all remaining authors.
                                         break;    // @codeCoverageIgnore
                                     } elseif ($item_name === "CollectiveName") { // Do not treat a study group as a person.
@@ -162,6 +167,11 @@ function entrez_api(array $ids, array &$templates, string $db): void {    // Poi
                                             }
                                             $i++;
                                             $this_template->add_if_new("author{$i}", $names[1] . ',' . $first . $junior, 'entrez');
+                                        } elseif ($item_name === 'Author' && !is_bad_author($subItem) &&
+                                                preg_match("~^\\p{L}[\\p{L}\\p{M} .’'‐‑-]*$~uD", $subItem) === 1) {
+                                            // An individual can have a single name or no usable initials.
+                                            $i++;
+                                            $this_template->add_if_new("author{$i}", $subItem . $junior, 'entrez', true);
                                         }
                                     } else {
                                         // We probably have a committee or similar.    Just use 'author$i'.
