@@ -73,7 +73,7 @@ function clean_up_first_names(string $value): string {
     } else {
         $value = sanitize_string($value);
     }
-    if (mb_strlen($value) === 1 && is_initials($value)) {
+    if ((mb_strlen($value) === 1 || preg_match('~^\p{L}\p{M}+$~uD', $value)) && is_initials($value)) {
         $value .= '.';
     } elseif (mb_substr($value, -2, 1) === " " && is_initials(mb_substr($value, -1))) {
         if (mb_strlen($value) === 3 && is_initials(mb_substr($value, 0, 1))) { // Special case for "F M" -- add dots to both
@@ -298,7 +298,7 @@ function format_initials(string $str): string {
         return "";
     }
     $end = mb_substr($str, mb_strlen($str) - 1) === ";" ? ";" : '';
-    preg_match_all("~\w~u", $str, $match);
+    preg_match_all('~[\p{L}\p{N}_]\p{M}*~u', $str, $match);
     return mb_strtoupper(implode(".", $match[0]) . ".") . $end;
 }
 
@@ -310,10 +310,11 @@ function is_initials(string $str): bool {
     if (preg_match('~\p{Lo}~u', $str) === 1) {
         return false;
     }
-    if (mb_strlen(str_replace(["-", ".", ";"], "", $str)) > 3) {
+    $letters = safe_preg_replace('~\p{M}+~u', '', str_replace(["-", ".", ";"], "", $str));
+    if (mb_strlen($letters) > 3 || $letters === '') {
         return false;
     }
-    if (mb_strlen(str_replace(["-", ".", ";"], "", $str)) === 1) {
+    if (mb_strlen($letters) === 1) {
         return true;
     }
     if (mb_strtoupper($str) !== $str) {
@@ -371,6 +372,7 @@ function format_author(string $author): string {
     $surname = '';
     $author = html_entity_decode($author, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8');
     $author = mb_trim(normalize_unicode_nfc($author));
+    $author = safe_preg_replace('~\p{Zs}+~u', ' ', $author);
     if (is_institutional_author_acronym($author) || is_institutional_author_name($author)) {
         return $author;
     }
@@ -497,9 +499,9 @@ function split_explicit_initial_author_list(string $authors): ?array {
     }
     $surname = '[\p{L}][\p{L}\p{M}\x{0027}\x{2019}-]*';
     $surnames = $surname . '(?:\s+' . $surname . '){0,2}';
-    $initials = '(?:\p{Lu}\.?\s*){1,4}';
+    $initials = '(?:\p{Lu}\p{M}*\.?\s*){1,4}';
     $complete = '~\A(?:' . $surnames . '\s+' . $initials .
-        '|(?:\p{Lu}\.?\s+){1,4}' . $surnames . ')\z~u';
+        '|(?:\p{Lu}\p{M}*\.?\s+){1,4}' . $surnames . ')\z~u';
     $name_only = '~\A' . $surnames . '\z~u';
     $initials_only = '~\A' . $initials . '\z~u';
     $names = [];
@@ -524,13 +526,14 @@ function split_explicit_initial_author_list(string $authors): ?array {
 function format_multiple_authors(string $authors): string {
     $authors = html_entity_decode($authors, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, "UTF-8");
 
+    $authors = safe_preg_replace('~\p{Zs}~u', ' ', $authors);
     $names = split_explicit_initial_author_list($authors);
     if ($names !== null) {
         $formatted_names = array_map('format_author', $names);
         foreach ($formatted_names as &$formatted_name) {
             // format_author() can discard the period on an explicit single-letter
             // forename ("Smith, J." or "J. Smith"). Restore it for this list only.
-            if (preg_match('~(?:,\s*|\s)\p{Lu}$~u', $formatted_name) === 1) {
+            if (preg_match('~(?:,\s*|\s)\p{Lu}\p{M}*$~u', $formatted_name) === 1) {
                 $formatted_name .= '.';
             }
         }
