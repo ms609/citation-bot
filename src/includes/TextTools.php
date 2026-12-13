@@ -1327,9 +1327,15 @@ function mb_strrev(string $string, string $encode = ''): string {
 }
 
 function mb_ucwords(string $string): string {
-    return preg_replace_callback('~(\S)(\S*\s*)|(\s+)~u',
-        static function (array $match): string {
-            return $match[3] ?? mb_ucfirst($match[1]) . $match[2];
+    $first_word = true;
+    return preg_replace_callback('~\S+~u',
+        static function (array $match) use (&$first_word): string {
+            // Match title_case() for Lithuanian "ir" without recasing acronyms or mixed-case words.
+            if (!$first_word && preg_match('~^ir(?![\p{L}\p{N}_])~u', $match[0])) {
+                return $match[0];
+            }
+            $first_word = false;
+            return mb_ucfirst($match[0]);
         },
         $string) ?? $string;
 }
