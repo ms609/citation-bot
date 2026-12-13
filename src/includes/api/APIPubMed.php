@@ -31,11 +31,11 @@ function pubmed_item_name(SimpleXMLElement $item): string {
  * @return array{0: string, 1: string, 2: string}|null  [whole match, surname, initials]
  */
 function pubmed_split_author_name(string $name): ?array {
-    $name = normalize_unicode_nfc($name);
-    if (preg_match("~(.*) ([\w-]+)$~u", $name, $names) !== 1) {
+    $name = safe_preg_replace('~\p{Zs}+~u', ' ', normalize_unicode_nfc($name));
+    if (preg_match("~(.*) ([\w\p{M}-]+)$~u", $name, $names) !== 1) {
         return null;
     }
-    $first = mb_trim(safe_preg_replace('~(?<=\p{Lu})(\p{Lu})~u', ". $1", $names[2]));
+    $first = mb_trim(safe_preg_replace('~(\p{Lu}\p{M}*)(?=\p{Lu})~u', '$1. ', $names[2]));
     return [$names[0], $names[1], $first];
 }
 

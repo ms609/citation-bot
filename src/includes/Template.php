@@ -4625,11 +4625,20 @@ final class Template
                 // $this->param is a list, so look the parameter up by name rather than by array key
                 if ($this->get2($vanc_attrib) === null) {
                     $arr = [];
+                    $converted_keys = [];
                     foreach ($this->param as $k => $p) {
                         if (str_starts_with($p->param, $vanc_f) || str_starts_with($p->param, $vanc_l)) {
+                            // Keep this whole list structured when Vancouver initials
+                            // cannot represent the script. Do not remove earlier names.
+                            if (preg_match('~[^\p{Latin}\p{Common}\p{Inherited}]~u', $p->val) !== 0) {
+                                continue 2;
+                            }
                             $arr[$p->param] = $p->val;
-                            unset($this->param[$k]);
+                            $converted_keys[] = $k;
                         }
+                    }
+                    foreach ($converted_keys as $key) {
+                        unset($this->param[$key]);
                     }
 
                     // Convert firstN/lastN to vauthors
@@ -4687,11 +4696,15 @@ final class Template
                                 $fv_suffix = ' ' . $suffixes[mb_strtoupper(mb_rtrim($match[2], '.'))];
                             }
                         }
-                        $v .= mb_trim($lv . ' ' . mb_substr($fv_base, 0, 1));
-                        $lve = explode(' ', $fv_base);
-                        if (array_key_exists(1, $lve)) {
-                            $v .= mb_substr($lve[1], 0, 1);
+                        // NFC cannot compose every letter and combining mark.
+                        $initials = '';
+                        $words = preg_split('~\s+~u', $fv_base, 3, PREG_SPLIT_NO_EMPTY);
+                        foreach (array_slice($words ?: [], 0, 2) as $word) {
+                            if (preg_match('~^\X~u', $word, $initial)) {
+                                $initials .= $initial[0];
+                            }
                         }
+                        $v .= mb_trim($lv . ' ' . $initials);
                         if ($fv_suffix !== '') {
                             $vanc_suffix = mb_rtrim(mb_ltrim($fv_suffix), '.');
                             if (vanc_suffix_valid($vanc_suffix)) {
