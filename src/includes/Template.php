@@ -3754,7 +3754,16 @@ final class Template
         $keys = array_keys($this->param);
         foreach ($keys as $the_key) {
             if (mb_stripos($this->param[$the_key]->param, 'http') === false && mb_strlen($this->param[$the_key]->param) < 30) {
-                $this->param[$the_key]->param = str_replace('duplicate_', 'DUPLICATE_', mb_strtolower($this->param[$the_key]->param));
+                $name = $this->param[$the_key]->param;
+                $lower = mb_strtolower($name);
+                if (preg_match('~[^\x00-\x7F]~', $name)) {
+                    // Compare known aliases in NFC before duplicate handling. Preserve unknown keys.
+                    $lower = normalize_unicode_nfc($lower);
+                    if (!isset(COMMON_MISTAKES[$lower])) {
+                        continue;
+                    }
+                }
+                $this->param[$the_key]->param = str_replace('duplicate_', 'DUPLICATE_', $lower);
             }
         }
     }
@@ -3999,6 +4008,10 @@ final class Template
                     continue;
                 } // minimum length to avoid false positives
                 $test_dat = preg_replace("~\d~", "_$0", preg_replace("~[ -+].*$~", "", mb_substr(mb_strtolower($dat), 0, $para_len)));
+                if (preg_match('~[^\x00-\x7F]~', $test_dat)) {
+                    $test_dat = '';
+                    continue;
+                }
                 if (preg_match("~\d~", $parameter)) {
                     $lev = (float) levenshtein($test_dat, preg_replace("~\d~", "_$0", $parameter));
                 } else {
@@ -4439,7 +4452,7 @@ final class Template
 
         foreach ($this->param as $p) {
             if (mb_strlen($p->param) > 0) {
-                $mistake_id = array_search($p->param, $mistake_keys, true);
+                $mistake_id = array_search(normalize_unicode_nfc($p->param), $mistake_keys, true);
                 if ($mistake_id !== false) {
                     $new = $mistake_corrections[$mistake_id];
                     if ($this->blank($new)) {
@@ -4509,7 +4522,14 @@ final class Template
                 } else {
                     report_modification("Unrecognized parameter " . echoable($p->param) . " ");
                 }
-                $mistake_id = array_search($p->param, $mistake_keys, true);
+                $mistake_id = array_search(normalize_unicode_nfc($p->param), $mistake_keys, true);
+                if (preg_match('~[^\x00-\x7F]~', $p->param)) {
+                    // Never score UTF-8 bytes against ASCII parameter names, or
+                    // turn a second alias into a duplicate of an occupied field.
+                    if ($mistake_id === false || $this->has_but_maybe_blank($mistake_corrections[$mistake_id])) {
+                        continue;
+                    }
+                }
                 if ($mistake_id !== false) {
                     // Check for common mistakes.  This will over-ride anything found by levenshtein: important for "editor1link" !-> "editor-link" (though this example is no longer relevant as of 2017)
                     $p->param = $mistake_corrections[$mistake_id];
@@ -9699,7 +9719,7 @@ final class Template
         $mistake_corrections = array_values(COMMON_MISTAKES);
         $mistake_keys = array_keys(COMMON_MISTAKES);
         foreach ($old as $old_name => $old_data) {
-            $mistake_id = array_search($old_name, $mistake_keys);
+            $mistake_id = array_search(normalize_unicode_nfc((string) $old_name), $mistake_keys);
             if ($mistake_id !== false) {
                 if ($this->should_be_processed()) {
                     $this->mod_names = true;
@@ -9710,7 +9730,7 @@ final class Template
         }
         // 99.99% of the time does nothing, since they should already be switched. This will be needed for templates that we do very little to, such as TEMPLATES_WE_CHAPTER_URL
         foreach ($new as $old_name => $old_data) {
-            $mistake_id = array_search($old_name, $mistake_keys);
+            $mistake_id = array_search(normalize_unicode_nfc((string) $old_name), $mistake_keys);
             if ($mistake_id !== false) {
                 $new[$mistake_corrections[$mistake_id]] = $old_data;
                 unset($new[$old_name]);
