@@ -1196,33 +1196,21 @@ function title_capitalization(string $in, bool $caps_after_punctuation): string 
         $new_case = 'Now and Then'; // Odd journal name
     }
 
-    // Trust existing "ITS", "its", ...
-    $its_in = preg_match_all('~ its(?= )~iu', ' ' . mb_trim($in) . ' ', $matches_in, PREG_OFFSET_CAPTURE);
+    // Restore standalone ITS and DOS in order. Unicode case folding can match
+    // long s (ſ) and case changes earlier in a title can shift byte offsets.
     $new_case = mb_trim($new_case);
-    $its_out = preg_match_all('~ its(?= )~iu', ' ' . $new_case . ' ', $matches_out, PREG_OFFSET_CAPTURE);
-    if ($its_in === $its_out && $its_in !== 0 && $its_in !== false) {
-        $matches_in = $matches_in[0];
-        $matches_out = $matches_out[0];
-        foreach ($matches_in as $key => $_value) {
-            if ($matches_in[$key][0] !== $matches_out[$key][0] &&
-                    $matches_in[$key][1] === $matches_out[$key][1]) {
-                $new_case = mb_substr_replace($new_case, mb_trim($matches_in[$key][0]), $matches_out[$key][1], 3, '8bit'); // PREG_OFFSET_CAPTURE is always in bytes
-            }
-        }
-    }
-    // Trust existing "DOS", "dos", ...
-    $its_in = preg_match_all('~ dos(?= )~iu', ' ' . mb_trim($in) . ' ', $matches_in, PREG_OFFSET_CAPTURE);
-    $new_case = mb_trim($new_case);
-    $its_out = preg_match_all('~ dos(?= )~iu', ' ' . $new_case . ' ', $matches_out, PREG_OFFSET_CAPTURE);
-    if ($its_in === $its_out && $its_in !== 0 && $its_in !== false) {
-        $matches_in = $matches_in[0];
-        $matches_out = $matches_out[0];
-        foreach ($matches_in as $key => $_value) {
-            if ($matches_in[$key][0] !== $matches_out[$key][0] &&
-                    $matches_in[$key][1] === $matches_out[$key][1]) {
-                $new_case = mb_substr_replace($new_case, mb_trim($matches_in[$key][0]), $matches_out[$key][1], 3, '8bit'); // PREG_OFFSET_CAPTURE is always in bytes
-            }
-        }
+    $acronyms = '~(?<![^ ])(?:its|dos)(?![^ ])~i';
+    $count = preg_match_all($acronyms, mb_trim($in), $original);
+    if ($count && preg_match_all($acronyms, $new_case, $formatted) === $count &&
+        array_map('mb_strtolower', $original[0]) === array_map('mb_strtolower', $formatted[0])) {
+        $index = 0;
+        $new_case = safe_preg_replace_callback(
+            $acronyms,
+            static function () use ($original, &$index): string {
+                return $original[0][$index++];
+            },
+            $new_case
+        );
     }
 
     // Preserve the existing convention: Series a and b -> Series A and B.
