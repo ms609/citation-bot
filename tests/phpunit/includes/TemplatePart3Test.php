@@ -1554,13 +1554,64 @@ final class TemplatePart3Test extends testBaseClass {
                         "{{Cite web | title=JSTOR This is a title with IEEE Xplore Document|pmid=1974138}}" .
                         "{{Cite web | title=IEEE Xplore This is a title with Document|pmid=1974138}}" .
                         "{{Cite web | title=JSTOR This is a title document with Volume 3 and page 5|doi= 10.1021/jp101758y}}";
-        $page = $this->process_page($text);
-        if (mb_substr_count($page->parsed_text(), 'JSTOR') !== 0) {
-            sleep(run_type_mods(-1, 4, 3, 3, 3));
-            $text = $page->parsed_text();
-            $page = $this->process_page($text);
+        // Prefix numeric IDs so PHP preserves string array keys.
+        $records = [
+            'id:1974135' => 'First PubMed study',
+            'id:1974137' => 'Central archive study',
+            'id:1974138' => 'Second PubMed study',
+        ];
+        foreach (['none', '1974135', '1974137', '1974138', '10.1021/jp101758y'] as $missing) {
+            // Exercise the normal Entrez importer, including both citations with the same PMID.
+            $lookup = static function (string $type, string $query) use ($records, $missing): ?SimpleXMLElement {
+                $xml = '';
+                foreach (array_unique(explode(',', $query)) as $id) {
+                    $key = 'id:' . $id;
+                    if ($id === $missing || !isset($records[$key]) || $type !== ($id === '1974137' ? 'pmc' : 'pubmed')) {
+                        continue;
+                    }
+                    $xml .= '<DocSum><Id>' . $id . '</Id><Item Name="Title">' . $records[$key] .
+                        '</Item><Item Name="FullJournalName">Journal of Physics</Item></DocSum>';
+                }
+                return $xml === '' ? null : new SimpleXMLElement('<eSummaryResult>' . $xml . '</eSummaryResult>');
+            };
+            $doi = static function (Template $template) use ($missing): void {
+                if ($template->get('doi') === '10.1021/jp101758y' && $missing !== '10.1021/jp101758y') {
+                    $template->add_if_new('title', 'Photochemistry study');
+                }
+            };
+            $this->assertTrue(uopz_set_return('bot_curl_exec_withFalse', false));
+            $this->assertTrue(uopz_set_return('doi_works', true));
+            $this->assertTrue(uopz_set_return('doi_active', true));
+            $this->assertTrue(uopz_set_return('query_pubmed', ['', 0, []]));
+            $this->assertTrue(uopz_set_return('get_entrez_xml', $lookup, true));
+            $this->assertTrue(uopz_set_return('expand_by_doi', $doi, true));
+            try {
+                $result = $this->process_page($text)->parsed_text();
+                $this->assertSame($result, $this->process_page($result)->parsed_text(), $missing);
+            } finally {
+                $this->assertTrue(uopz_unset_return('expand_by_doi'));
+                $this->assertTrue(uopz_unset_return('get_entrez_xml'));
+                $this->assertTrue(uopz_unset_return('query_pubmed'));
+                $this->assertTrue(uopz_unset_return('doi_active'));
+                $this->assertTrue(uopz_unset_return('doi_works'));
+                $this->assertTrue(uopz_unset_return('bot_curl_exec_withFalse'));
+            }
+            $this->assertStringNotContainsString('CITATION_BOT_PLACEHOLDER', $result);
+            $this->assertStringContainsString($missing === '1974135' ? 'JSTOR THIS IS A LONG TITLE IN ALL CAPPS AND IT IS BAD' : 'First PubMed study', $result);
+            $this->assertStringContainsString($missing === '1974135' ? 'journal=JSTOR' : 'Journal of Physics', $result);
+            $this->assertStringContainsString($missing === '1974137' ? 'JSTOR This is a title on JSTOR' : 'Central archive study', $result);
+            if ($missing === '1974138') {
+                $this->assertStringContainsString('JSTOR This is a title with IEEE Xplore Document', $result);
+                $this->assertStringContainsString('IEEE Xplore This is a title with Document', $result);
+            } else {
+                $this->assertSame(2, mb_substr_count($result, 'Second PubMed study'));
+            }
+            $this->assertStringContainsString($missing === '10.1021/jp101758y' ? 'JSTOR This is a title document with Volume 3 and page 5' : 'Photochemistry study', $result);
+            if ($missing === 'none') {
+                $this->assertStringNotContainsString('JSTOR', $result);
+                $this->assertStringNotContainsString('IEEE Xplore', $result);
+            }
         }
-        $this->assertSame(0, mb_substr_count($page->parsed_text(), 'JSTOR'));
     }
 
     public function testJunkDataJstor(): void {
