@@ -1455,7 +1455,7 @@ function tidy_date_inside(string $string): string {
         return '';
     }
     // Google sends ranges. Check each endpoint before PHP can roll it forward.
-    if (preg_match('~^([0-9]{4})-([0-9]{2})-([0-9]{2})\s*[-–—]\s*([0-9]{4})-([0-9]{2})-([0-9]{2})$~uD', $string, $matches)) {
+    if (preg_match('~^([0-9]{4})-([0-9]{2})-([0-9]{2})\s*[-‐‑‒–—−]\s*([0-9]{4})-([0-9]{2})-([0-9]{2})$~uD', $string, $matches)) {
         $start = $matches[1] . '-' . $matches[2] . '-' . $matches[3];
         $end = $matches[4] . '-' . $matches[5] . '-' . $matches[6];
         if (!checkdate((int) $matches[2], (int) $matches[3], (int) $matches[1]) ||
@@ -1468,7 +1468,7 @@ function tidy_date_inside(string $string): string {
         return $start_date->format($matches[1] === $matches[4] ? 'j F' : 'j F Y') . ' – ' . $end_date->format('j F Y');
     }
     // A month range such as 2020年3月〜5月 must never become 5 March.
-    if (preg_match('~^([0-9]{4})年\s*([0-9]{1,2})月\s*[-–—〜～]\s*([0-9]{1,2})月$~uD', $string, $range)) {
+    if (preg_match('~^([0-9]{4})年\s*([0-9]{1,2})月\s*[-‐‑‒–—−〜～]\s*([0-9]{1,2})月$~uD', $string, $range)) {
         $year = (int) $range[1];
         $first = (int) $range[2];
         $last = (int) $range[3];
@@ -1489,7 +1489,7 @@ function tidy_date_inside(string $string): string {
         if (isset($parts[3])) {
             $string .= sprintf('-%02d', (int) $parts[3]);
         }
-    } elseif (preg_match('~[年月日년월일〜～]|[0-9]{4}.*[–—].*[0-9]{4}|^[0-9]{4}-[0-9]{1,2}\s*[–—]~u', $string)) {
+    } elseif (preg_match('~[年月日년월일〜～]|[0-9]{4}.*[‐‑‒–—−].*[0-9]{4}|^[0-9]{4}-[0-9]{1,2}\s*[‐‑‒–—−]~u', $string)) {
         // An unsupported range or partial calendar expression is ambiguous.
         return '';
     }
