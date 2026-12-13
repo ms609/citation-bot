@@ -287,7 +287,8 @@ function apply_google_book_details(Template $template, string $data): void {
             }
         }
     }
-    $google_date = tidy_date($google_date);
+    $localized_date = WIKI_BASE === 'en' ? localized_citation_date($google_date) : null;
+    $google_date = tidy_date($localized_date ?? $google_date);
     $now = (int) date("Y");
     // Some publishers give next year always for OLD stuff
     for ($i = 1; $i <= 30; $i++) {

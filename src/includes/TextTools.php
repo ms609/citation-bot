@@ -1461,7 +1461,7 @@ function tidy_date_inside(string $string): string {
         return '';
     }
     // Google sends ranges. Check each endpoint before PHP can roll it forward.
-    if (preg_match('~^(\d{4})-(\d{2})-(\d{2})\s+-\s+(\d{4})-(\d{2})-(\d{2})$~', $string, $matches)) {
+    if (preg_match('~^([0-9]{4})-([0-9]{2})-([0-9]{2})\s*[-–—]\s*([0-9]{4})-([0-9]{2})-([0-9]{2})$~uD', $string, $matches)) {
         $start = $matches[1] . '-' . $matches[2] . '-' . $matches[3];
         $end = $matches[4] . '-' . $matches[5] . '-' . $matches[6];
         if (!checkdate((int) $matches[2], (int) $matches[3], (int) $matches[1]) ||
@@ -1473,25 +1473,37 @@ function tidy_date_inside(string $string): string {
         $end_date = new DateTimeImmutable($end);
         return $start_date->format($matches[1] === $matches[4] ? 'j F' : 'j F Y') . ' – ' . $end_date->format('j F Y');
     }
-    // Huge amount of character cleaning
-    if (mb_strlen($string, '8bit') !== mb_strlen($string)) {    // Convert all multi-byte characters to dashes
-        $cleaned = '';
-        $the_str_length = mb_strlen($string);
-        for ($i = 0; $i < $the_str_length; $i++) {
-            $char = mb_substr($string, $i, 1);
-            if (mb_strlen($char, '8bit') === mb_strlen($char)) {
-                $cleaned .= $char;
-            } else {
-                $cleaned .= '-';
-            }
+    // A month range such as 2020年3月〜5月 must never become 5 March.
+    if (preg_match('~^([0-9]{4})年\s*([0-9]{1,2})月\s*[-–—〜～]\s*([0-9]{1,2})月$~uD', $string, $range)) {
+        $year = (int) $range[1];
+        $first = (int) $range[2];
+        $last = (int) $range[3];
+        if ($year < 1000 || $year > (int) date('Y') + 10 || $first < 1 || $first >= $last || $last > 12) {
+            return '';
         }
-        $string = $cleaned;
+        return MONTH_SEASONS[$first - 1] . '–' . MONTH_SEASONS[$last - 1] . ' ' . $range[1];
     }
-    $string = safe_preg_replace("~[^\x01-\x7F]~", "-", $string); // Convert any non-ASCII Characters to dashes
+    // Parse explicit calendar markers before cleaning punctuation. A weekday
+    // sometimes follows a Chinese date in the feed.
+    if (preg_match('~^([0-9]{4})(?:年|년)$~uD', $string, $year_only)) {
+        return tidy_date_inside($year_only[1]);
+    }
+    $weekday = '(?:星期[一二三四五六日天]|[月火水木金土日]曜日|[(（][月火水木金土日][)）])';
+    if (preg_match('~^([0-9]{4})年\s*([0-9]{1,2})月(?:号|\s*([0-9]{1,2})日(?:\s*' . $weekday . ')?)?$~uD', $string, $parts) ||
+        preg_match('~^([0-9]{4})년\s*([0-9]{1,2})월(?:\s*([0-9]{1,2})일)?$~uD', $string, $parts)) {
+        $string = sprintf('%s-%02d', $parts[1], (int) $parts[2]);
+        if (isset($parts[3])) {
+            $string .= sprintf('-%02d', (int) $parts[3]);
+        }
+    } elseif (preg_match('~[年月日년월일〜～]|[0-9]{4}.*[–—].*[0-9]{4}|^[0-9]{4}-[0-9]{1,2}\s*[–—]~u', $string)) {
+        // An unsupported range or partial calendar expression is ambiguous.
+        return '';
+    }
+    $string = safe_preg_replace('~\p{Zs}+~u', ' ', $string);
+    $string = safe_preg_replace('~[‐‑‒–—−]~u', '-', $string);
     $string = safe_preg_replace('~[\s\-]*\-[\s\-]*~', '-', $string); // Combine dash with any following or preceding white space and other dash
     $string = safe_preg_replace('~^\-*(.+?)\-*$~', '\1', $string);  // Remove trailing/leading dashes
     $string = mb_trim($string);
-    // End of character clean-up
     $string = safe_preg_replace('~[^0-9]+\d{2}:\d{2}:\d{2}$~', '', $string); //trailing time
     // https://stackoverflow.com/questions/29917598/why-does-0000-00-00-000000-return-0001-11-30-000000
     if (mb_strpos($string, '0001-11-30') !== false) {
