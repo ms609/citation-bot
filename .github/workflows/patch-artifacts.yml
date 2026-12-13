@@ -27,3 +27,9 @@ jobs:
             printf '%s\n' "$artifacts" | sed 's/^/  - /' >&2
             exit 1
           fi
+
+      - name: Test repository checks
+        run: python3 -m unittest discover -s .github/scripts -p test_check_repository.py -v
+
+      - name: Check tracked paths and UTF-8 NFC text
+        run: python3 .github/scripts/check_repository.py
