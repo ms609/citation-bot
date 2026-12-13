@@ -1,0 +1,37 @@
+server.max-request-field-size = 65535
+
+$HTTP["url"] =~ "/\.user\.ini($|/)" {
+    url.access-deny = ( "" )
+}
+
+$HTTP["url"] =~ "^/includes(/|$)" {
+    url.access-deny = ("")
+}
+
+$HTTP["url"] =~ "^/(process_page|category|linked_pages|resume)\.php$" {
+    server.stream-response-body = 1
+
+    setenv.add-response-header += (
+        "X-Accel-Buffering" => "no"
+    )
+}
+
+fastcgi.map-extensions = ( ".php" => ".php8" )
+
+fastcgi.server += ( ".php8" =>
+  ((
+    "bin-path" => "/usr/bin/php-cgi",
+    "socket" => "/tmp/lighttpd-php8.sock",
+    "max-procs" => 1,
+    "bin-environment" => (
+      "PHP_FCGI_CHILDREN" => "32",
+      "PHP_FCGI_MAX_REQUESTS" => "150"
+    ),
+    "bin-copy-environment" => (
+      "PATH",
+      "SHELL",
+      "USER"
+    ),
+    "broken-scriptfilename" => "disable",
+  ))
+)
