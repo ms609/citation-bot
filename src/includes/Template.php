@@ -2730,7 +2730,10 @@ final class Template
                     preg_match('~^vol(?:ume)?\.?\s*\d+\s*[,;]?\s*(?:no\.?|issue)\s*\d+\b~iu', $page_label) ||
                     preg_match('~^(?:bd\.?|band)\s*\d+[a-z]?\s*(?:\(\d{4}\)\s*)?[,;/–—-]?\s*(?:nr\.?|nummer|heft)\s*[#:]?\s*s?\d+[a-z]?\b~iu', $page_label) ||
                     preg_match('~^(?:nr\.|nr(?=\s)|nummer\b|heft\b)\s*[#:]?\s*\d+[a-z]?\b~iu', $page_label) ||
-                    preg_match('~^(?:bd\.|bd(?=\s)|band\b)\s*\d+[a-z]?\s*(?:\(\d{4}\)|/\s*\d{4}\b|[:;,]|\z)~iu', $page_label)
+                    preg_match('~^(?:bd\.|bd(?=\s)|band\b)\s*\d+[a-z]?\s*(?:\(\d{4}\)|/\s*\d{4}\b|[:;,]|\z)~iu', $page_label) ||
+                    // Providers sometimes return a book's date, extent and ISBN in one field.
+                    preg_match('~(?:\A|[\s,;:.(])ISBN(?:[ -]?1[03])?(?:\s*:\s*|\s+)(?=[0-9])~iu', $page_label) ||
+                    preg_match('~\A[0-9]{4}[.,;]\s+[0-9]+\s+pp?\.(?:\s|\z)~iu', $page_label)
                 ) {
                     return false;
                 }
