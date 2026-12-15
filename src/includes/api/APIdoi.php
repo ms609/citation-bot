@@ -481,7 +481,7 @@ function expand_by_doi(Template $template, bool $force = false): void {
             if (!$springer_verified || count($crossRef->isbn) === 1) {
                 $template->add_if_new('isbn', $crossref_isbn, 'crossref');
             }
-            $template->add_if_new('journal', $journal_title); // add_if_new will format the title
+            $template->add_if_new('journal', $journal_title, 'crossref'); // add_if_new will format the title
             $crossref_volume_number = parse_decimal_integer_prefix($crossref_volume);
             if (!$spie_book_fields && $crossref_volume_number !== null && $crossref_volume_number > 0) {
                 $template->add_if_new('volume', $crossref_volume, 'crossref');
@@ -2274,8 +2274,14 @@ function process_doi_json(Template $template, string $doi, array $json): void {
     }
 
     /** @param mixed $data */
-    $try_to_add_it = static function (string $name, $data) use($template): void {
-        if ($template->has($name)) {
+    $try_to_add_it = static function (string $name, $data) use($template, $doi, $type, $title): void {
+        if ($name === 'journal' && $template->researchgate_source_field() !== '') {
+            if (!in_array($type, ['article-journal', 'journal-article'], true) ||
+                !doi_metadata_identifiers_match($template->get_without_comments_and_placeholders('doi'), $doi) ||
+                ($template->has('title') && is_string($title) && !titles_are_similar($template->get('title'), $title))) {
+                return;
+            }
+        } elseif ($template->has($name)) {
             return; // Not worth updating based upon DX
         }
         if (is_null($data)) {

@@ -66,6 +66,101 @@ final class MetadataConflictTest extends testBaseClass {
         $this->assertSame(self::TITLE, $template->get('title'));
     }
 
+    public function testResearchGateJournalCanBeReplacedByMatchingDoiMetadata(): void {
+        $url = 'https://www.researchgate.net/publication/280083626';
+        foreach (['ResearchGate', 'Research Gate', 'researchgate.NET', '[[ResearchGate]]', '[[ResearchGate|RG]]'] as $label) {
+            $template = $this->make_citation('{{cite journal|title=' . self::TITLE . '|url=' . $url .
+                '|last1=Smith|last2=Jones|volume=4|issue=2|year=2020|pages=6–13|doi=' . self::DOI . '|journal=' . $label . '}}');
+            $this->assertTrue($template->incomplete(), $label);
+            $original = $template->parsed_text();
+            $this->assertFalse($template->add_if_new('journal', 'Unverified journal'));
+            process_doi_json($template, '10.1000/other', [
+                'DOI' => self::DOI, 'type' => 'article-journal', 'container-title' => self::JOURNAL,
+            ]);
+            $this->assertSame($original, $template->parsed_text());
+            process_doi_json($template, self::DOI, [
+                'DOI' => self::DOI, 'type' => 'article-journal', 'container-title' => self::JOURNAL,
+            ]);
+            $this->assertSame(self::JOURNAL, $template->get('journal'));
+            $this->assertSame($label, $template->get('via'));
+            $this->assertSame($url, $template->get('url'));
+            $this->assertFalse($template->incomplete());
+        }
+    }
+
+    public function testResearchGateWebsiteBecomesViaWhenDoiSuppliesJournal(): void {
+        $url = 'https://www.researchgate.net/publication/280083626';
+        foreach (['work', 'website'] as $field) {
+            $template = $this->make_citation('{{cite web|title=' . self::TITLE . '|url=' . $url .
+                '|doi=' . self::DOI . '|' . $field . '=ResearchGate}}');
+            $template->change_name_to('cite journal');
+            $this->assertSame('cite web', $template->wikiname());
+            $this->assertFalse($template->add_if_new('journal', '[[Research Gate]]', 'crossref'));
+            $this->assertTrue($template->add_if_new('journal', self::JOURNAL, 'crossref'));
+            $this->assertSame('cite journal', $template->wikiname());
+            $this->assertSame(self::JOURNAL, $template->get('journal'));
+            $this->assertSame('ResearchGate', $template->get('via'));
+            $this->assertTrue($template->blank($field));
+            $this->assertSame($url, $template->get('url'));
+        }
+    }
+
+    public function testResearchGateDoiAndExistingVenueStayProtected(): void {
+        $repository_doi = '10.13140/RG.2.2.12345.67890';
+        foreach ([$repository_doi => 'ResearchGate', self::DOI => 'The Cited Journal'] as $doi => $journal) {
+            $template = $this->make_citation('{{cite journal|title=' . self::TITLE . '|journal=' . $journal . '|doi=' . $doi . '}}');
+            process_doi_json($template, $doi, ['DOI' => $doi, 'type' => 'article-journal', 'container-title' => self::JOURNAL]);
+            $this->assertSame($journal, $template->get('journal'));
+            $this->assertTrue($template->blank('via'));
+        }
+    }
+
+    public function testResearchGatePreservesProtectedAndAmbiguousContainers(): void {
+        foreach ([
+            'website=((ResearchGate))', 'journal=((ResearchGate))', 'journal=ResearchGate|website=Other',
+            'journal=ResearchGate|script-journal=ja:テスト', 'journal=ResearchGate|trans-journal=Translation',
+            'journal=[[Other Journal|ResearchGate]]', 'journal=ResearchGate|journal=Another Journal',
+        ] as $fields) {
+            $template = $this->make_citation('{{cite journal|doi=' . self::DOI . '|' . $fields . '}}');
+            $original = $template->parsed_text();
+            process_doi_json($template, self::DOI, [
+                'DOI' => self::DOI, 'type' => 'article-journal', 'container-title' => self::JOURNAL,
+            ]);
+            $this->assertSame($original, $template->parsed_text(), $fields);
+        }
+    }
+
+    public function testResearchGateRequiresMatchingJournalArticle(): void {
+        $template = $this->make_citation('{{cite journal|title=' . self::TITLE . '|doi=' . self::DOI . '|journal=ResearchGate}}');
+        $original = $template->parsed_text();
+        foreach ([
+            ['DOI' => '10.1000/other'], ['type' => 'proceedings-article'], ['title' => 'Unrelated quantum physics paper'],
+        ] as $change) {
+            $record = $change + [
+                'DOI' => self::DOI, 'type' => 'article-journal', 'title' => self::TITLE, 'container-title' => self::JOURNAL,
+            ];
+            process_doi_json($template, $record['DOI'], $record);
+            $this->assertSame($original, $template->parsed_text());
+        }
+    }
+
+    public function testCrossrefRepairsResearchGateVenueWithoutReplacingExistingVia(): void {
+        $url = 'https://www.researchgate.net/publication/280083626';
+        $template = $this->make_citation('{{cite journal|title=' . self::TITLE . '|doi=' . self::DOI .
+            '|url=' . $url . '|journal=ResearchGate|via=Library proxy}}');
+        $record = new SimpleXMLElement('<query><doi>' . self::DOI . '</doi><article_title>' . self::TITLE .
+            '</article_title><journal_title>' . self::JOURNAL . '</journal_title></query>');
+        $this->with_function_stubs([
+            'doi_works' => true, 'doi_active' => true, 'query_crossref' => $record,
+            'query_crossref_newapi' => (object) ['DOI' => self::DOI, 'type' => 'journal-article'],
+        ], function () use ($template, $url): void {
+            expand_by_doi($template);
+            $this->assertSame(self::JOURNAL, $template->get('journal'));
+            $this->assertSame('Library proxy', $template->get('via'));
+            $this->assertSame($url, $template->get('url'));
+        });
+    }
+
     #[DataProvider('openUrlPublicationYearCases')]
     public function testCrossrefSelectsPublicationYear(string $years, string $cited, string $expected): void {
         $template = $this->make_citation('{{cite journal|doi=' . self::DOI . $cited . '}}');
