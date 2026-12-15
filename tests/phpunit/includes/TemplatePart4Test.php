@@ -313,6 +313,24 @@ final class TemplatePart4Test extends testBaseClass {
         $this->assertSame('abc', $template->get2('title'));
     }
 
+    public function testAslibProceedingsCapitalizationPreservesLinkTarget(): void {
+        foreach ([
+            'Aslib Proceedings' => 'ASLIB Proceedings',
+            '[[Aslib Proceedings]]' => '[[Aslib Proceedings|ASLIB Proceedings]]',
+            '[[ASLIB Proceedings]]' => '[[ASLIB Proceedings]]',
+            '[[ASLIB#Publications|Aslib Proceedings]]' => '[[ASLIB#Publications|ASLIB Proceedings]]',
+            '[[ASLIB Proceedings|Proceedings]]' => '[[ASLIB Proceedings|Proceedings]]',
+        ] as $original => $expected) {
+            foreach (['journal', 'periodical'] as $field) {
+                $template = $this->make_citation('{{cite journal|title=Example article|' . $field . '=' . $original . '}}');
+                $template->tidy_parameter($field);
+                $this->assertSame($expected, $template->get($field));
+                $template->tidy_parameter($field);
+                $this->assertSame($expected, $template->get($field));
+            }
+        }
+    }
+
     public function testAcademiaArchiveUrlIsCanonicalized(): void {
         $text = "{{cite journal|archiveurl=http://academia.edu/documents/1234_feasdfafdsfsd}}";
         $template = $this->make_citation($text);
