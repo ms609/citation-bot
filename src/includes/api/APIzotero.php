@@ -1983,7 +1983,8 @@ final class Zotero {
             }
             unset($the_issue);
         }
-        if (!$preserve_spie_locator && isset($result->pages)) {
+        if (!$preserve_spie_locator && isset($result->pages) &&
+            !whole_book_supplies_chapter_pages($template, (string) ($result->itemType ?? ''))) {
             $pos_pages = (string) $result->pages;
             if (preg_match('~\p{Nd}~u', $pos_pages) && !preg_match('~\p{Nd}+\.\p{Nd}+.\p{Nd}+~u', $pos_pages)) { // At least one number but not a dotted number from medRxiv
                 $pos_pages = safe_preg_replace('~σελ\.?\s*|pages?\s*:?\s*~iu', ' ', $pos_pages);

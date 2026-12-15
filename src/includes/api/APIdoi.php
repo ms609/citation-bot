@@ -501,7 +501,8 @@ function expand_by_doi(Template $template, bool $force = false): void {
                 $template, $doi, $spie_record['paper'], $spie_record['title'], $spie_record['resource_volume'],
                 $spie_record['submission_pages']
             );
-            if (!$preserve_acm_locator && !$preserve_spie_locator && $template->blank("page")) {
+            if (!$preserve_acm_locator && !$preserve_spie_locator && $template->blank("page") &&
+                !whole_book_supplies_chapter_pages($template, $doi_type)) {
                 if ($crossRef->last_page && (strcmp((string) $crossRef->first_page, (string) $crossRef->last_page) !== 0)) {
                     if (mb_strpos((string) $crossRef->first_page . (string) $crossRef->last_page, '-') === false) { // Very rarely get stuff like volume/issue/year added to pages
                         $template->add_if_new("pages", $crossRef->first_page . "-" . $crossRef->last_page, 'crossref'); //replaced by an endash later in script
@@ -2213,6 +2214,12 @@ function doi_json_scalar(mixed $value): ?string {
     return is_scalar($value) ? (string) $value : null;
 }
 
+/** The page count of a parent volume cannot identify the cited chapter. */
+function whole_book_supplies_chapter_pages(Template $template, string $type): bool {
+    return in_array($type, ['book', 'monograph', 'edited-book', 'reference-book'], true) &&
+        !$template->blank_other_than_comments([...CHAPTER_ALIASES_AND_SCRIPT, 'trans-chapter']);
+}
+
 /** Decode one layer of URL escaping and preserve literal plus signs in DOI names. */
 function doi_decode_transport(string $doi): string {
     $decoded = rawurldecode($doi);
@@ -2344,9 +2351,12 @@ function process_doi_json(Template $template, string $doi, array $json): void {
         $try_to_add_it('issue', @$json['issue']);
     }
     $dx_pages = $json['page'] ?? ($json['pages'] ?? null); // CSL-JSON names the field "page"
-    if (!in_array($type, ['proceedings-article', 'conference-paper', 'paper-conference'], true) ||
-        !spie_use_provider_locator($template, $doi, $json['publisher'] ?? null, doi_json_get($json, ['resource', 'primary', 'URL']),
-            doi_json_scalar($title) ?? '', $container_title, $dx_volume, $dx_pages)) {
+    if (
+        !whole_book_supplies_chapter_pages($template, $type) &&
+        (!in_array($type, ['proceedings-article', 'conference-paper', 'paper-conference'], true) ||
+            !spie_use_provider_locator($template, $doi, $json['publisher'] ?? null, doi_json_get($json, ['resource', 'primary', 'URL']),
+                doi_json_scalar($title) ?? '', $container_title, $dx_volume, $dx_pages))
+    ) {
         $try_to_add_it('pages', $dx_pages);
         $try_to_add_it('page', $dx_pages);
     }

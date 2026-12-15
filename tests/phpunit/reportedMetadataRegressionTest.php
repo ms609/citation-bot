@@ -108,6 +108,53 @@ final class reportedMetadataRegressionTest extends testBaseClass {
         $this->assertSame('123', $template->get('page'));
     }
 
+    public function testBibliographicDescriptionsAreNotPageLocators(): void {
+        foreach (['2019. 402 p. ISBN: 978-989', '2019. 402 p.', 'pp. ISBN&amp;nbsp;978-989'] as $value) {
+            $template = $this->make_citation('{{cite journal|title=Test|pages=1–26}}');
+            $this->assertFalse($template->add_if_new('page', $value));
+            $this->assertSame('1–26', $template->get('pages'));
+            $this->assertTrue($template->blank('page'));
+        }
+        $template = $this->make_citation('{{cite journal|title=Test|pages=1–26}}');
+        $this->assertTrue($template->add_if_new('pages', '1117–1142'));
+        $this->assertSame('1117–1142', $template->get('pages'));
+    }
+
+    public function testNegotiatedBookDoiDoesNotSupplyChapterPages(): void {
+        $doi = '10.34619/gdut-mspy';
+        $record = ['DOI' => $doi, 'type' => 'book', 'title' => 'Collected essays', 'publisher' => 'IEM'];
+        foreach (['', '|pages=402'] as $existing) {
+            $template = $this->make_citation('{{cite book|title=Collected essays|chapter=An essay|doi=' . $doi .
+                '|isbn=978-989-99567-3-5' . $existing . '}}');
+            foreach (['2019. 402 p. ISBN: 978-989', '402'] as $value) {
+                process_doi_json($template, $doi, $record + ['page' => $value]);
+                $this->assertSame($existing === '' ? '' : '402', $template->get('pages'));
+                $this->assertTrue($template->blank('page'));
+                $this->assertSame('978-989-99567-3-5', $template->get('isbn'));
+                $this->assertSame('IEM', $template->get('publisher'));
+            }
+        }
+
+        $chapter = $this->make_citation('{{cite book|title=Collected essays|chapter=An essay|doi=' . $doi . '}}');
+        process_doi_json($chapter, $doi, [
+            'DOI' => $doi, 'type' => 'chapter', 'title' => 'An essay', 'container-title' => 'Collected essays', 'page' => '301–311',
+        ]);
+        $this->assertSame('301–311', $chapter->get('pages'));
+    }
+
+    public function testCitoidBookExtentCannotSupplyChapterPages(): void {
+        $url = 'https://example.org/collection';
+        $template = $this->make_citation('{{cite book|title=Collected essays|chapter=An essay|url=' . $url . '}}');
+        $response = json_encode([[
+            'itemType' => 'book', 'title' => 'Collected essays', 'publisher' => 'Example Press',
+            'url' => $url, 'pages' => '402',
+        ]], JSON_THROW_ON_ERROR);
+        Zotero::process_zotero_response($response, $template, $url, 0,
+            allow_non_profoundly_incomplete: true, skip_doi_expansion: true);
+        $this->assertSame('Example Press', $template->get('publisher'));
+        $this->assertTrue($template->blank(PAGE_ALIASES));
+    }
+
     public function testPagePrefixCleanupPreservesLocators(): void {
         foreach (['pp. 10–25' => '10–25', 'P10:1–P10:42' => 'P10:1–P10:42'] as $raw => $expected) {
             $template = $this->make_citation('{{cite journal|title=Test}}');
