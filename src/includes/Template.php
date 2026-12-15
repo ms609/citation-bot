@@ -6513,7 +6513,15 @@ final class Template
                         }
                     } elseif (mb_strpos($periodical, ":") !== 2) {
                         // Avoid inter-wiki links
-                        if (preg_match(REGEXP_PLAIN_WIKILINK_ONLY, $periodical, $matches)) {
+                        if (
+                            preg_match('~\A\[\[([^|\[\]]+)(?:\|([^|\[\]]+))?\]\]\z~', $periodical, $aslib_link) &&
+                            str_i_same($aslib_link[2] ?? $aslib_link[1], 'ASLIB Proceedings')
+                        ) {
+                            // Apply the journal's acronym casing without changing where the link points.
+                            if (($aslib_link[2] ?? $aslib_link[1]) !== 'ASLIB Proceedings') {
+                                $this->set($param, '[[' . $aslib_link[1] . '|ASLIB Proceedings]]');
+                            }
+                        } elseif (preg_match(REGEXP_PLAIN_WIKILINK_ONLY, $periodical, $matches)) {
                             $periodical = $matches[1];
                             $periodical = str_replace("’", "'", $periodical); // Fix quotes for links
                             $this->set($param, '[[' . $periodical . ']]');
