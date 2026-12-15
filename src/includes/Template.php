@@ -933,6 +933,9 @@ final class Template
     }
 
     public function incomplete(): bool {
+        if ($this->researchgate_source_field() !== '') {
+            return true;
+        }
         // FYI: some references will never be considered complete
         $possible_extra_authors = $this->get('author') . $this->get('authors') . $this->get('vauthors');
         if (
@@ -2280,6 +2283,17 @@ final class Template
                         $param_name = 'website';
                     }
                 }
+                $journal_with_external_doi = $param_name === 'journal' && $this->has_non_researchgate_doi();
+                if ($journal_with_external_doi && self::is_researchgate_label($value)) {
+                    return false;
+                }
+                $source_field = '';
+                if ($journal_with_external_doi && in_array($api, ['crossref', 'dx'], true)) {
+                    $source_field = $this->researchgate_source_field();
+                    if ($source_field === '' && self::is_researchgate_label($this->get('website'))) {
+                        return false;
+                    }
+                }
                 if (in_array(mb_strtolower(sanitize_string($this->get('journal'))), BAD_TITLES, true)) {
                     $this->forget('journal');
                 } // Update to real data
@@ -2295,7 +2309,9 @@ final class Template
                 if (!$this->blank(['agency', 'publisher', ...WORK_ALIASES]) && in_array(mb_strtolower($value), DUBIOUS_JOURNALS, true)) {
                     return false;
                 } // non-journals that are probably same as agency or publisher that come from zotero
-                if ($this->get($param_name) === 'none' || $this->blank(["journal", "periodical", "encyclopedia", "encyclopaedia", "newspaper", "magazine", "contribution"])) {
+                if ($this->get($param_name) === 'none' ||
+                    ($this->blank(['periodical', 'encyclopedia', 'encyclopaedia', 'newspaper', 'magazine', 'contribution']) &&
+                        ($this->blank('journal') || $source_field === 'journal'))) {
                     $lower_value = mb_strtolower(sanitize_string($value));
                     $value = wikify_external_text($value, use_title_case: true);
                     if ($value === '') {
@@ -2311,7 +2327,7 @@ final class Template
                     if ($this->has('series') && (str_equivalent($this->get('series'), $value) || $this->memoirs_series_matches($value))) {
                         return false;
                     }
-                    if ($this->has('work')) {
+                    if ($this->has('work') && $source_field !== 'work') {
                         if (str_equivalent($this->get('work'), $value) && !in_array(mb_strtolower($value), ARE_MANY_THINGS, true)) {
                             if ($param_name === 'journal') {
                                 $this->rename('work', $param_name);
@@ -2322,6 +2338,14 @@ final class Template
                             return true;
                         } else {
                             return false; // Cannot have both work and journal
+                        }
+                    }
+                    if ($source_field !== '') {
+                        // Keep the access provider only when via= is available.
+                        if ($this->blank('via')) {
+                            $this->rename($source_field, 'via');
+                        } else {
+                            $this->forget($source_field);
                         }
                     }
                     if ($this->has('via')) {
@@ -5228,6 +5252,7 @@ final class Template
                 str_equivalent($container, $this->get('title')) ||
                 str_equivalent($container, $this->get('series')) ||
                 string_is_book_series($container) ||
+                (self::is_researchgate_label($container) && $this->has_non_researchgate_doi()) ||
                 in_array($name, ['undefined', 'semantic scholar', ...BAD_WORK_NAMES, ...ARE_MAGAZINES, ...ARE_NEWSPAPERS, ...ARE_WORKS], true) ||
                 preg_match('~^(?:https?://|www\.)|^(?:[a-z0-9-]+\.)+(?:com|org|net|gov|edu)$~i', $container)
             ) {
@@ -5246,6 +5271,47 @@ final class Template
             }
         }
         return $has_container || $has_script_container;
+    }
+
+    private static function is_researchgate_label(string $value): bool {
+        if ($value === '' || str_contains($value, 'CITATION_BOT_PLACEHOLDER')) {
+            return false;
+        }
+        $pattern = '~\A(?:www\.)?research[\h_]*gate(?:\.net)?\z~iu';
+        if (preg_match(REGEXP_PIPED_WIKILINK_ONLY, $value, $link) && preg_match($pattern, mb_trim($link[1]))) {
+            return true;
+        }
+        if (preg_match(REGEXP_PLAIN_WIKILINK_ONLY, $value, $link)) {
+            $value = $link[1];
+        }
+        return preg_match($pattern, mb_trim($value)) === 1;
+    }
+
+    private function has_non_researchgate_doi(): bool {
+        $doi = $this->get_without_comments_and_placeholders('doi');
+        return !str_starts_with($doi, '10.13140/') && doi_valid($doi);
+    }
+
+    /** Only a single, editable container may be moved to via=. */
+    public function researchgate_source_field(): string {
+        if (!$this->has_non_researchgate_doi() || !in_array($this->wikiname(), ['cite web', 'cite journal', 'citation'], true)) {
+            return '';
+        }
+        $field = '';
+        foreach ($this->param as $parameter) {
+            $name = $parameter->param;
+            if (!in_array($name, WORK_ALIASES, true)) {
+                continue;
+            }
+            if ($field !== '' || !in_array($name, ['journal', 'work', 'website'], true) ||
+                !self::is_researchgate_label($parameter->val) ||
+                str_contains($parameter->parsed_text(), 'CITATION_BOT_PLACEHOLDER') ||
+                !$this->blank(['script-' . $name, 'trans-' . $name])) {
+                return '';
+            }
+            $field = $name;
+        }
+        return $field;
     }
 
     /**
@@ -7501,6 +7567,10 @@ final class Template
                     return;
 
                 case 'work':
+                    if ($this->wikiname() === 'cite journal' &&
+                        self::is_researchgate_label($this->get($param)) && $this->has_non_researchgate_doi()) {
+                        return; // Wait for the DOI metadata before relabelling the access provider.
+                    }
                     if ($this->wikiname() === 'cite book' && $this->is_book_series('work')) {
                         $work = $this->get3('work');
                         $work_fields = array_filter($this->param, static fn (Parameter $p): bool => $p->param === 'work');
