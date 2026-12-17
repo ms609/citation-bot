@@ -737,7 +737,7 @@ final class BigRunStateMachineEdgeCaseTest extends PHPUnit\Framework\TestCase {
         }
     }
 
-    public function testCurrentLeaseHelpersIgnoreMalformedOrMismatchedEntries(): void {
+    public function testCurrentLeaseHelpersIgnoreMalformedEntries(): void {
         big_run_clear_current_entry('anything'); // nothing set: no error
         $GLOBALS['citation_bot_big_run_current'] = 'garbage';
         big_run_maybe_heartbeat_current(self::NOW);
@@ -747,7 +747,9 @@ final class BigRunStateMachineEdgeCaseTest extends PHPUnit\Framework\TestCase {
         $GLOBALS['citation_bot_big_run_current'] = ['entry_id' => 123];
         big_run_maybe_heartbeat_current(self::NOW);
         $this->assertSame(['entry_id' => 123], $GLOBALS['citation_bot_big_run_current']);
+    }
 
+    public function testCurrentLeaseOnlyClearsForMatchingId(): void {
         big_run_set_current_entry('keep-me', $this->base_directory, self::NOW);
         big_run_clear_current_entry('someone-else');
         $this->assertSame('keep-me', $GLOBALS['citation_bot_big_run_current']['entry_id']);

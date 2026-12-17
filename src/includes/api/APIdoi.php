@@ -667,8 +667,10 @@ function query_crossref_unixref(string $doi): ?SimpleXMLElement {
     if ($ch === null) {
         $ch = bot_curl_init(1.0, [CURLOPT_USERAGENT => BOT_CROSSREF_USER_AGENT], 1024 * 1024);
     }
-    curl_setopt($ch, CURLOPT_URL, 'https://api.crossref.org/works/' . doi_encode($doi) .
-        '/transform/application/vnd.crossref.unixref+xml?mailto=' . CROSSREFUSERNAME);
+    /** @psalm-taint-escape file */
+    $resolver_url = 'https://api.crossref.org/works/' . doi_encode($doi) .
+        '/transform/application/vnd.crossref.unixref+xml?mailto=' . CROSSREFUSERNAME;
+    curl_setopt($ch, CURLOPT_URL, $resolver_url);
     return parse_crossref_xml_response(bot_curl_exec($ch));
 }
 
@@ -2093,6 +2095,7 @@ function query_crossref(string $doi): ?SimpleXMLElement {
         return null; // jstor API is better
     }
     set_time_limit(120);
+    /** @psalm-taint-escape file */
     $url = "https://www.crossref.org/openurl/?pid=" . CROSSREFUSERNAME . "&id=doi:" . doi_encode($doi) . "&noredirect=TRUE";
     curl_setopt($ch, CURLOPT_URL, $url);
     for ($i = 0; $i < 2; $i++) {
@@ -2168,7 +2171,9 @@ function expand_doi_with_dx(Template $template, string $doi, string $published_d
         return;
     }
     set_time_limit(120);
-    curl_setopt($ch, CURLOPT_URL, 'https://doi.org/' . doi_encode($request_doi));
+    /** @psalm-taint-escape file */
+    $resolver_url = 'https://doi.org/' . doi_encode($request_doi);
+    curl_setopt($ch, CURLOPT_URL, $resolver_url);
     report_action("Querying dx.doi.org: doi:" . doi_link($doi));
     try {
         $data = bot_curl_exec($ch);
@@ -2638,6 +2643,7 @@ function query_crossref_newapi(string $doi): ?object {
             [CURLOPT_USERAGENT => BOT_CROSSREF_USER_AGENT],
             4 * 1024 * 1024 );
     }
+    /** @psalm-taint-escape file */
     $url = "https://api.crossref.org/v1/works/" . doi_encode($doi) . "?mailto=" . CROSSREFUSERNAME;
     curl_setopt($ch, CURLOPT_URL, $url);
     $json = bot_curl_exec($ch);
@@ -2740,7 +2746,10 @@ function get_doi_from_crossref(Template $template): void {
     }
     // They already allow some fuzziness in matches
     if (($data['journal'] || $data['issn']) && ($data['start_page'] !== '' || $data['author'])) {
-        /** @psalm-taint-escape ssrf */
+        /**
+         * @psalm-taint-escape ssrf
+         * @psalm-taint-escape file
+         */
         $url =
         "https://www.crossref.org/openurl/?noredirect=TRUE&pid=" .
         CROSSREFUSERNAME .
@@ -2870,6 +2879,7 @@ function get_biorxiv_published_doi(
             16 * 1024 * 1024);
     }
 
+    /** @psalm-taint-escape file */
     $url = "https://api.biorxiv.org/details/" . $api_server . "/" . doi_encode($doi) . "/na/json"; // Force JSON, just in case default changes
     curl_setopt($ch, CURLOPT_URL, $url);
     $json = bot_curl_exec($ch);
