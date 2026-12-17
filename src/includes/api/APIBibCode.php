@@ -683,6 +683,8 @@ function Bibcode_Response_Processing(array $curl_opts, string $adsabs_url): stdC
                     $limit_action = mb_strtolower(PHP_ADSABSAPILIMITACTION);
                 }
                 if ($limit_action === 'sleep') {
+                    // The cap and positive check below limit each sleep to 1 through 60 seconds.
+                    /** @psalm-taint-escape sleep */
                     $time_to_sleep = min(59, $rai) + 1;
                 } elseif ($limit_action === 'exit') {
                     $time_to_sleep = -1;

@@ -179,6 +179,7 @@ function is_doi_active(string $doi): ?bool {
         ], 4 * 1024 * 1024);
     }
     $doi = mb_trim($doi);
+    /** @psalm-taint-escape file */
     $url = "https://api.crossref.org/v1/works/" . doi_encode($doi) . "?mailto=" . CROSSREFUSERNAME; // do not encode crossref email
     curl_setopt($ch, CURLOPT_URL, $url);
     $return = bot_curl_exec($ch);
@@ -1122,7 +1123,13 @@ function get_headers_array(string $url, ?float $deadline = null): false|array {
         }
 
         $headers_before_hop = $headers;
-        curl_setopt($strict_ch, CURLOPT_URL, $current_url);
+        // Both HTTP(S) handles check the connected IP via bot_curl_check_destination.
+        /**
+         * @psalm-taint-escape ssrf
+         * @psalm-taint-escape file
+         */
+        $hop_url = $current_url;
+        curl_setopt($strict_ch, CURLOPT_URL, $hop_url);
         $used_ch = $strict_ch;
 
         if (!doi_resolution_set_timeouts($strict_ch, $deadline, $time)) {
@@ -1161,7 +1168,7 @@ function get_headers_array(string $url, ?float $deadline = null): false|array {
                 ($current_host !== '' ? $current_host : '[unknown]')
             );
 
-            curl_setopt($legacy_ch, CURLOPT_URL, $current_url);
+            curl_setopt($legacy_ch, CURLOPT_URL, $hop_url);
             if (!doi_resolution_set_timeouts($legacy_ch, $deadline, $time) ||
                 bot_curl_exec_withFalse($legacy_ch) === false) {
                 return false;

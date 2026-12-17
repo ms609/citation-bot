@@ -87,6 +87,10 @@ function semanticscholar_request(string $url, bool $warn_on_no_response = false)
 }
 
 function getS2CID(string $url): string {
+    /**
+     * @psalm-taint-escape ssrf
+     * @psalm-taint-escape file
+     */
     $url = 'https://api.semanticscholar.org/graph/v1/paper/URL:' . urlencode(urldecode($url)) . '?fields=corpusId';
     $response = semanticscholar_request($url, true);
     if ($response === '') {
@@ -102,7 +106,10 @@ function getS2CID(string $url): string {
 }
 
 function ConvertS2CID_DOI(string $s2cid): string {
-    /** @psalm-taint-escape ssrf */
+    /**
+     * @psalm-taint-escape ssrf
+     * @psalm-taint-escape file
+     */
     $url = 'https://api.semanticscholar.org/graph/v1/paper/CorpusID:' . urlencode($s2cid) . '?fields=externalIds';
     $response = semanticscholar_request($url, true);
     if ($response === '') {
@@ -124,7 +131,10 @@ function ConvertS2CID_DOI(string $s2cid): string {
 
 /** https://api.semanticscholar.org/graph/v1/swagger.json */
 function get_semanticscholar_license(string $s2cid): ?bool {
-    /** @psalm-taint-escape ssrf */
+    /**
+     * @psalm-taint-escape ssrf
+     * @psalm-taint-escape file
+     */
     $url = 'https://api.semanticscholar.org/graph/v1/paper/CorpusID:' . urlencode($s2cid) . '?fields=isOpenAccess';
     $response = semanticscholar_request($url);
     if ($response === '') {
@@ -168,6 +178,10 @@ function get_semanticscholar_url(Template $template, string $doi): void {
     if ($template->has('s2cid') || $template->has('S2CID')) {
         return;
     }
+    /**
+     * @psalm-taint-escape ssrf
+     * @psalm-taint-escape file
+     */
     $url = 'https://api.semanticscholar.org/v1/paper/' . doi_encode(urldecode($doi));
     $response = semanticscholar_request($url);
     if ($response) {

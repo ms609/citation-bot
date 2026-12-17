@@ -150,7 +150,10 @@ function expand_by_google_books_inner(Template $template, string $url_type, bool
         }
         if ($isbn && !doi_works($template->get('doi'))) {
             // Try Books.Google.Com
-            /** @psalm-taint-escape ssrf */
+            /**
+             * @psalm-taint-escape ssrf
+             * @psalm-taint-escape file
+             */
             $google_book_url = 'https://books.google.com/books?vid=ISBN' . $isbn;
             curl_setopt($ch, CURLOPT_URL, $google_book_url);
             $google_content = bot_curl_exec($ch);

@@ -70,7 +70,9 @@ function drop_urls_that_match_dois(array &$templates): void {  // Pointer to sav
             $ch_ieee ??= bot_curl_init(1.0, [CURLOPT_FOLLOWLOCATION => false], 64 * 1024);
             // A direct HTTPS resolver redirect supplies the document number.
             // A different target or an intermediate redirect leaves the link intact.
-            if (curl_setopt($ch_ieee, CURLOPT_URL, 'https://doi.org/' . doi_encode($doi)) &&
+            /** @psalm-taint-escape file */
+            $resolver_url = 'https://doi.org/' . doi_encode($doi);
+            if (curl_setopt($ch_ieee, CURLOPT_URL, $resolver_url) &&
                 bot_curl_exec_withFalse($ch_ieee) !== false) {
                 $status = curl_getinfo($ch_ieee, CURLINFO_RESPONSE_CODE);
                 $destination = curl_getinfo($ch_ieee, CURLINFO_REDIRECT_URL);
@@ -137,7 +139,9 @@ function drop_urls_that_match_dois(array &$templates): void {  // Pointer to sav
                 report_forget("Existing canonical URL resulting in equivalent free DOI/pmc; dropping URL");
                 $template->forget($url_type);
             } elseif (mb_stripos($url, 'pdf') === false && $template->get('doi-access') === 'free' && $template->has('pmc')) {
-                curl_setopt($ch_dx, CURLOPT_URL, "https://dx.doi.org/" . doi_encode($doi));
+                /** @psalm-taint-escape file */
+                $resolver_url = "https://dx.doi.org/" . doi_encode($doi);
+                curl_setopt($ch_dx, CURLOPT_URL, $resolver_url);
                 $ch_return = bot_curl_exec($ch_dx);
                 if (mb_strlen($ch_return) > 50) { // Avoid bogus tiny pages
                     $redirectedUrl_doi = curl_getinfo($ch_dx, CURLINFO_EFFECTIVE_URL); // Final URL

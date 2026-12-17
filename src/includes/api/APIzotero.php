@@ -863,7 +863,10 @@ final class Zotero {
             }
         }
 
-        /** @psalm-taint-escape ssrf */
+        /**
+         * @psalm-taint-escape ssrf
+         * @psalm-taint-escape file
+         */
         $the_url = CITOID_ZOTERO . self::encode_url_for_zotero($url);
         curl_setopt(self::$zotero_ch, CURLOPT_URL, $the_url);
 
