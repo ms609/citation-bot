@@ -9,7 +9,12 @@ final class DebugLogLockTest extends testBaseClass {
         if ($owner === false) {
             self::fail('Unable to create lock fixture.');
         }
-        $contender = fopen(stream_get_meta_data($owner)['uri'], 'r+b');
+        $uri = stream_get_meta_data($owner)['uri'] ?? null;
+        if ($uri === null) {
+            fclose($owner);
+            self::fail('Missing lock fixture URI.');
+        }
+        $contender = fopen($uri, 'r+b');
         if ($contender === false) {
             fclose($owner);
             self::fail('Unable to open lock fixture.');
