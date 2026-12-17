@@ -222,8 +222,8 @@ function big_jobs_acquire_large_run(): void {
         @fclose($guard);
     }
 
-    if ($stop_message !== null || $lock_file === false) {
-        big_jobs_stop_page($stop_message ?? 'Unable to obtain large run lock.');
+    if ($stop_message !== null) {
+        big_jobs_stop_page($stop_message);
     }
 
     $GLOBALS['citation_bot_big_jobs_lock_file'] = $lock_file;
