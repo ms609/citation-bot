@@ -860,7 +860,6 @@ function ieee_xplore_document_identifier(string $url): string|false|null {
         (isset($parts['port']) && $parts['port'] !== ($scheme === 'https' ? 443 : 80))) {
         return false;
     }
-    $id = null;
     if ($document) {
         if (preg_match('~\A/(?:abstract/)?document/([0-9]+)(?:/|\z)~i', $path, $matches) !== 1 ||
             preg_match('~(?:/\.{1,2}(?:/|\z)|[\\\\;])~', $path) === 1) {
@@ -880,6 +879,9 @@ function ieee_xplore_document_identifier(string $url): string|false|null {
         }
     } elseif ($path !== ($route[0] ?? '')) {
         return false;
+    } else {
+        // Query-only routes get their first identifier from arnumber.
+        $id = null;
     }
 
     // Do not use parse_str(): a later duplicate can hide a conflicting identifier.
