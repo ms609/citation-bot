@@ -263,8 +263,8 @@ final class BigRunStateMachineEdgeCaseTest extends PHPUnit\Framework\TestCase {
             try {
                 big_run_resolve_now($bad);
                 $this->fail('Accepted ' . (string) $bad);
-            } catch (InvalidArgumentException) {
-                $this->addToAssertionCount(1);
+            } catch (InvalidArgumentException $exception) {
+                $this->assertSame('Big-run timestamp must be finite and non-negative.', $exception->getMessage());
             }
         }
     }
@@ -312,7 +312,6 @@ final class BigRunStateMachineEdgeCaseTest extends PHPUnit\Framework\TestCase {
         }
         $this->assertSame('retry', big_run_heartbeat_status('missing', $this->base_directory, self::NOW));
         big_run_release('missing', $this->base_directory);
-        $this->addToAssertionCount(1);
     }
 
     public function testSymlinkedLockFileIsRefused(): void {

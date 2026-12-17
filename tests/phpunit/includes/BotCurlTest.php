@@ -221,7 +221,6 @@ final class BotCurlTest extends testBaseClass {
         $ch = bot_curl_init(1.0, [], 1 * 1024 * 1024);
         $this->assertNotFalse($ch);
         bot_curl_apply_security_options($ch);
-        $this->addToAssertionCount(1);
     }
 
     public function testLegacyTlsPolicyRequiresExplicitProbeHandle(): void {
@@ -234,7 +233,6 @@ final class BotCurlTest extends testBaseClass {
         // Both policies must remain applicable without executing a request.
         bot_curl_apply_security_options($strict);
         bot_curl_apply_security_options($legacy);
-        $this->addToAssertionCount(2);
     }
 
     public function testLegacyFallbackOnlyClassifiesTlsCompatibilityErrors(): void {

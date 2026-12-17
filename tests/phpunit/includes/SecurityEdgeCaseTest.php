@@ -102,8 +102,8 @@ final class SecurityEdgeCaseTest extends PHPUnit\Framework\TestCase {
             try {
                 configured_allowed_hosts();
                 $this->fail('Malformed ALLOWED_HOSTS was accepted: ' . $configured);
-            } catch (RuntimeException) {
-                $this->addToAssertionCount(1);
+            } catch (RuntimeException $exception) {
+                $this->assertSame('ALLOWED_HOSTS contains an invalid host', $exception->getMessage());
             }
         }
     }
@@ -159,8 +159,8 @@ final class SecurityEdgeCaseTest extends PHPUnit\Framework\TestCase {
             try {
                 configured_allowed_origins();
                 $this->fail('Malformed ALLOWED_ORIGINS was accepted: ' . $configured);
-            } catch (RuntimeException) {
-                $this->addToAssertionCount(1);
+            } catch (RuntimeException $exception) {
+                $this->assertSame('ALLOWED_ORIGINS contains an invalid origin', $exception->getMessage());
             }
         }
     }
@@ -175,8 +175,8 @@ final class SecurityEdgeCaseTest extends PHPUnit\Framework\TestCase {
                 try {
                     $builder($path);
                     $this->fail('Control character was accepted in public path: ' . bin2hex($control));
-                } catch (InvalidArgumentException) {
-                    $this->addToAssertionCount(1);
+                } catch (InvalidArgumentException $exception) {
+                    $this->assertSame('A public URL path must be local and absolute', $exception->getMessage());
                 }
             }
         }
@@ -196,8 +196,8 @@ final class SecurityEdgeCaseTest extends PHPUnit\Framework\TestCase {
             try {
                 oauth_authentication_url($return_path);
                 $this->fail('Unsafe OAuth return path was accepted: ' . bin2hex($return_path));
-            } catch (InvalidArgumentException) {
-                $this->addToAssertionCount(1);
+            } catch (InvalidArgumentException $exception) {
+                $this->assertSame('OAuth return path is invalid', $exception->getMessage());
             }
         }
     }

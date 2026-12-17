@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
 
 require_once dirname(__DIR__, 3) . '/src/includes/PublicConfig.php';
 
@@ -234,6 +235,7 @@ final class PublicConfigEdgeCaseTest extends PHPUnit\Framework\TestCase {
         $this->assertSame($expected, allowed_cors_origin($origin));
     }
 
+    #[DoesNotPerformAssertions]
     public function testSendConfiguredCorsHeaderIgnoresInvalidAndNullOrigins(): void {
         putenv('ALLOWED_ORIGINS=https://allowed.example');
         // None of these may raise or throw, whatever the SAPI does with headers.
@@ -241,7 +243,6 @@ final class PublicConfigEdgeCaseTest extends PHPUnit\Framework\TestCase {
         send_configured_cors_header('not an origin');
         send_configured_cors_header('https://evil.example');
         send_configured_cors_header('https://allowed.example');
-        $this->addToAssertionCount(1);
     }
 
     // ---- public base URL -------------------------------------------------------
@@ -308,14 +309,14 @@ final class PublicConfigEdgeCaseTest extends PHPUnit\Framework\TestCase {
         try {
             public_url($path);
             $this->fail('public_url() accepted ' . $path);
-        } catch (InvalidArgumentException) {
-            $this->addToAssertionCount(1);
+        } catch (InvalidArgumentException $exception) {
+            $this->assertSame('A public URL path must be local and absolute', $exception->getMessage());
         }
         try {
             public_url_path($path);
             $this->fail('public_url_path() accepted ' . $path);
-        } catch (InvalidArgumentException) {
-            $this->addToAssertionCount(1);
+        } catch (InvalidArgumentException $exception) {
+            $this->assertSame('A public URL path must be local and absolute', $exception->getMessage());
         }
     }
 
