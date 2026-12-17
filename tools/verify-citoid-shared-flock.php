@@ -33,7 +33,7 @@ final class CitoidSharedFlockSmoke {
         }
         $seconds = 0;
         if ($mode === '--hold') {
-            $seconds = filter_var($args[4], FILTER_VALIDATE_INT);
+            $seconds = filter_var($args[4] ?? '', FILTER_VALIDATE_INT);
             if ($seconds === false || $seconds < 2 || $seconds > 30) {
                 self::error('Hold duration must be an integer from 2 to 30 seconds');
                 return self::EXIT_INVALID;
