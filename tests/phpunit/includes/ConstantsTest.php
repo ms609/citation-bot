@@ -322,40 +322,14 @@ final class ConstantsTest extends testBaseClass {
 
     public function testDead(): void {
         new TestPage(); // Fill page name with test name for debugging
-        $overlap = array_intersect(DEAD_PARAMETERS, PARAMETER_LIST);
-        if (!empty($overlap)) {
-            $this->flush();
-            print_r($overlap);
-            $this->flush();
-            $this->assertNull('testDead Failed - see error array directly above');
-        }
-        $this->expectNotToPerformAssertions();
+        $this->assertSame([], array_intersect(DEAD_PARAMETERS, PARAMETER_LIST), 'DEAD_PARAMETERS and PARAMETER_LIST must not overlap');
     }
 
     public function testMagazinesAndNot(): void {
         new TestPage(); // Fill page name with test name for debugging
-        $overlap = array_intersect(ARE_MAGAZINES, ARE_MANY_THINGS);
-        if (!empty($overlap)) {
-            $this->flush();
-            print_r($overlap);
-            $this->flush();
-            $this->assertNull('testMagazinesAndNot Failed - see error array directly above');
-        }
-        $overlap = array_intersect(ARE_MAGAZINES, ARE_NEWSPAPERS);
-        if (!empty($overlap)) {
-            $this->flush();
-            print_r($overlap);
-            $this->flush();
-            $this->assertNull('testMagazinesAndNot Failed - see error array directly above');
-        }
-        $overlap = array_intersect(ARE_MANY_THINGS, ARE_NEWSPAPERS);
-        if (!empty($overlap)) {
-            $this->flush();
-            print_r($overlap);
-            $this->flush();
-            $this->assertNull('testMagazinesAndNot Failed - see error array directly above');
-        }
-        $this->expectNotToPerformAssertions();
+        $this->assertSame([], array_intersect(ARE_MAGAZINES, ARE_MANY_THINGS), 'ARE_MAGAZINES and ARE_MANY_THINGS must not overlap');
+        $this->assertSame([], array_intersect(ARE_MAGAZINES, ARE_NEWSPAPERS), 'ARE_MAGAZINES and ARE_NEWSPAPERS must not overlap');
+        $this->assertSame([], array_intersect(ARE_MANY_THINGS, ARE_NEWSPAPERS), 'ARE_MANY_THINGS and ARE_NEWSPAPERS must not overlap');
     }
 
     public function testAuthorsFlat(): void {
