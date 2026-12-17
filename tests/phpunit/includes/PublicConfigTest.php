@@ -57,8 +57,8 @@ final class PublicConfigTest extends PHPUnit\Framework\TestCase {
             try {
                 public_base_url();
                 $this->fail('Invalid PUBLIC_BASE_URL was accepted: ' . $invalid);
-            } catch (RuntimeException) {
-                $this->addToAssertionCount(1);
+            } catch (RuntimeException $exception) {
+                $this->assertStringStartsWith('PUBLIC_BASE_URL ', $exception->getMessage());
             }
         }
     }
@@ -106,8 +106,8 @@ final class PublicConfigTest extends PHPUnit\Framework\TestCase {
         try {
             configured_allowed_hosts();
             $this->fail('A missing ALLOWED_HOSTS value was accepted');
-        } catch (RuntimeException) {
-            $this->addToAssertionCount(1);
+        } catch (RuntimeException $exception) {
+            $this->assertSame('ALLOWED_HOSTS is missing', $exception->getMessage());
         }
 
         putenv('ALLOWED_HOSTS=public.example, bad host');
@@ -183,8 +183,8 @@ final class PublicConfigTest extends PHPUnit\Framework\TestCase {
         try {
             configured_allowed_origins();
             $this->fail('A missing ALLOWED_ORIGINS value was accepted');
-        } catch (RuntimeException) {
-            $this->addToAssertionCount(1);
+        } catch (RuntimeException $exception) {
+            $this->assertSame('ALLOWED_ORIGINS is missing', $exception->getMessage());
         }
 
         putenv('ALLOWED_ORIGINS=https://public.example, https://user@invalid.example');
@@ -220,8 +220,8 @@ final class PublicConfigTest extends PHPUnit\Framework\TestCase {
                 try {
                     $url_builder($invalid);
                     $this->fail('An unsafe public path was accepted: ' . $invalid);
-                } catch (InvalidArgumentException) {
-                    $this->addToAssertionCount(1);
+                } catch (InvalidArgumentException $exception) {
+                    $this->assertSame('A public URL path must be local and absolute', $exception->getMessage());
                 }
             }
         }

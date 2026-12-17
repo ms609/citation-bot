@@ -40,7 +40,6 @@ final class SSRNTest extends testBaseClass {
             }
             $this->assertSame($c[4], $template->wikiname(), "wikiname: $c[0]");
         }
-        $this->addToAssertionCount(count($cases) * 4);
     }
 
     /** Verify that Zotero returning a complete SSRN DOI does not add it to cite ssrn template */
@@ -94,7 +93,6 @@ final class SSRNTest extends testBaseClass {
                 }
             }
         }
-        $this->addToAssertionCount(count($cases) * 3);
     }
 
     public function testSrrnNameReconstruction(): void {
@@ -136,7 +134,6 @@ final class SSRNTest extends testBaseClass {
         foreach ($fulls as $row) {
             $this->assertSame($row[1], $simulateFix($row[0], ''));
         }
-        $this->addToAssertionCount(28);
     }
 
     public function testSrrnDoiReconstruction(): void {
@@ -151,7 +148,6 @@ final class SSRNTest extends testBaseClass {
         $this->assertSame('10.2139/ssrn.123', $simulateFix('10.2139/ssrn.123'));
         $this->assertSame('10.1000/test', $simulateFix('10.1000/test'));
         $this->assertSame('', $simulateFix(''));
-        $this->addToAssertionCount(5);
     }
 
     public function testSrrnTemplateTypeRouting(): void {
@@ -174,7 +170,6 @@ final class SSRNTest extends testBaseClass {
             $expected = ($tmpl === 'cite web') ? 'cite journal' : $tmpl;
             $this->assertSame($expected, $simulate($tmpl, false), "no_ssrn: $tmpl");
         }
-        $this->addToAssertionCount(20);
     }
 
     // ============= Non-SSRN Citation Tests =============
@@ -198,7 +193,6 @@ final class SSRNTest extends testBaseClass {
             $prepared = $this->prepare_citation($c[1]);
             $this->assertSame($c[2], $prepared->wikiname(), $c[0]);
         }
-        $this->addToAssertionCount(count($cases));
     }
 
     public function testNonSrrnAuthorFormatting(): void {
@@ -247,6 +241,5 @@ final class SSRNTest extends testBaseClass {
         foreach ($cases as $c) {
             $this->assertSame($c[1], format_author($c[0]), $c[0]);
         }
-        $this->addToAssertionCount(count($cases));
     }
 }
