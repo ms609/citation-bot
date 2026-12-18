@@ -451,6 +451,12 @@ function titles_are_dissimilar(string $inTitle, string $dbTitle): bool {
     // Keep the original labels for identity checks before accent folding.
     $inSpaced = normalize_unicode_nfc(html_entity_decode($inTitle, ENT_COMPAT | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8'));
     $dbSpaced = normalize_unicode_nfc(html_entity_decode($dbTitle, ENT_COMPAT | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8'));
+    // Remove presentation tags from the decoded comparison copies before htmlspecialchars()
+    // turns them back into entities. In particular, Crossref can return &lt;i&gt; around a
+    // scientific name. Keep the enclosed text, math and other semantic markup intact.
+    $formatting = ['<i>', '</i>', '<em>', '</em>', '<b>', '</b>', '<strong>', '</strong>'];
+    $inSpaced = str_ireplace($formatting, '', $inSpaced);
+    $dbSpaced = str_ireplace($formatting, '', $dbSpaced);
     // Compare equivalent separators before stripping prefixes such as "The ".
     // Keep the original citation text untouched.
     $inSpaced = safe_preg_replace('~\p{Zs}+~u', ' ', $inSpaced);
