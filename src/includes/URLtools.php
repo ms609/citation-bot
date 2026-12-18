@@ -765,6 +765,30 @@ function is_nap_reader_placeholder_title(string $title, string $url, bool $is_ch
     return preg_match("~\A[\s']*Read[\s'.,;]*\z~iu", $label) === 1;
 }
 
+/** The Newspapers.com search banner is not the title of a cited search result. */
+function is_newspapers_search_placeholder_title(string $title, string $url): bool {
+    $parts = parse_url($url);
+    if ($parts === false || !isset($parts['scheme'], $parts['host'], $parts['path']) ||
+        isset($parts['user']) || isset($parts['pass']) ||
+        preg_match('~\A(?:www\.)?newspapers\.com\.?\z~i', $parts['host']) !== 1 ||
+        !in_array($parts['path'], ['/search', '/search/', '/search/results', '/search/results/', '/results', '/results/'], true)) {
+        return false;
+    }
+    $default_port = match (mb_strtolower($parts['scheme'])) {
+        'http' => 80,
+        'https' => 443,
+        default => null,
+    };
+    if ($default_port === null || ($parts['port'] ?? $default_port) !== $default_port) {
+        return false;
+    }
+    // Compare the imported label, not its HTML/entity/quote presentation.
+    $title = normalize_metadata_value(clean_citoid_title($title));
+    $label = strip_tags(wikify_external_text($title));
+    $label = normalize_metadata_value(str_replace(["'''", "''"], '', $label));
+    return preg_match('~\AHistorical\h+Newspapers\h+from\h+1700s\h*[-‐‑‒–—−]\h*2000s\z~iu', $label) === 1;
+}
+
 /** URL scheme and host are case-insensitive; path, query and fragment are not. */
 function citation_urls_equivalent(string $left, string $right): bool {
     if ($left === $right) {

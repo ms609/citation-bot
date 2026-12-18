@@ -1650,7 +1650,8 @@ final class Template
         if ($param_name === 'title' || $is_chapter) {
             foreach (['url', ...CHAPTER_URL_ALIASES] as $url_field) {
                 $url = $this->get_without_comments_and_placeholders($url_field);
-                if ($url !== '' && is_nap_reader_placeholder_title($value, $url, $is_chapter)) {
+                if ($url !== '' && (is_nap_reader_placeholder_title($value, $url, $is_chapter) ||
+                        is_newspapers_search_placeholder_title($value, $url))) {
                     return false;
                 }
             }
