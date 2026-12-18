@@ -1299,7 +1299,10 @@ final class Zotero {
             $is_chapter = $field === 'title' && isset($result->bookTitle);
             if (isset($result->{$field}) && (is_zotero_exact_bad_title($result->{$field}) ||
                 is_nap_reader_placeholder_title($result->{$field}, $url, $is_chapter) ||
-                (is_string($result->url ?? null) && is_nap_reader_placeholder_title($result->{$field}, $result->url, $is_chapter)))) {
+                is_newspapers_search_placeholder_title($result->{$field}, $url) ||
+                (is_string($result->url ?? null) &&
+                    (is_nap_reader_placeholder_title($result->{$field}, $result->url, $is_chapter) ||
+                        is_newspapers_search_placeholder_title($result->{$field}, $result->url))))) {
                 report_info('Received invalid title data for URL ' . echoable($url));
                 return;
             }
