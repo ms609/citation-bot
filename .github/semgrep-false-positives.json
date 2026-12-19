@@ -1,7 +1,7 @@
 {
   "reviewed_blobs": {
     "src/category.php": "c15d0544:2e8d5290:974abaad:277a1950:6912fc1d",
-    "src/process_page.php": "73617da4:21a83973:4905639c:22b3fedc:a2a47e8d",
+    "src/process_page.php": "b03c65ed:4dadb2cd:8afb012b:27c41b16:ead16f84",
     "src/resume.php": "60a87254:6e78e4e4:090d56e9:4020d9ee:4c813e90",
     "src/gadgetapi.php": "944e5b3d:6d962e7c:e05187eb:50e44150:6eb9353f",
     "src/includes/DeploymentGit.php": "d90edf69:f1ede017:02268413:65e8f050:0a9633dc",
@@ -31,7 +31,7 @@
     {
       "rule": "php.lang.security.injection.echoed-request.echoed-request",
       "path": "src/process_page.php",
-      "line": 94,
+      "line": 97,
       "depends_on": ["src/includes/request_security.php", "src/includes/user_messages.php", "src/includes/setup.php"],
       "reason": "The confirmation renderer escapes request-derived names and values, action, button and CSRF token before constructing HTML."
     },

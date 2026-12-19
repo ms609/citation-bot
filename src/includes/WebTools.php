@@ -601,7 +601,10 @@ function edit_a_list_of_pages(
         bot_admission_buffer_flush();
         return;
     }
-    if (HTML_OUTPUT && $total > BIG_RUN_PAGE_THRESHOLD) {
+    if (!HTML_OUTPUT) {
+        // CLI runs have no authenticated web username or web admission lease.
+        $big_run_entry_id = null;
+    } elseif ($total > BIG_RUN_PAGE_THRESHOLD) {
         // The per-user large-job lock is intentionally checked before shared
         // token charging; a request rejected here must not consume the bucket.
         big_jobs_check_overused($total);
