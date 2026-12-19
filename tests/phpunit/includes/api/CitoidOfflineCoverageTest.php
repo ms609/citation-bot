@@ -14,6 +14,96 @@ use PHPUnit\Framework\Attributes\Group;
 
 #[Group('citoid-regression')]
 final class CitoidOfflineCoverageTest extends testBaseClass {
+    /** @return array<string, array{string, bool}> */
+    public static function archiveStatusProvider(): array {
+        $archive = 'https://web.archive.org/web/20121030080958/https://www.cnn.com/2020/01/01/example/index.html';
+        $archived = '|archive-url=' . $archive . '|archive-date=30 October 2012';
+        return [
+            'implicit dead' => [$archived, false],
+            'empty status' => [$archived . '|url-status=', false],
+            'whitespace status' => [$archived . '|url-status=   ', false],
+            'comment-only status' => [$archived . '|url-status=<!-- keep -->', false],
+            'legacy archive alias' => ['|archiveurl=' . $archive . '|archivedate=30 October 2012', false],
+            'blank canonical alias' => ['|archive-url=|archiveurl=' . $archive, false],
+            'timestamp without archive date' => ['|archive-url=' . $archive, false],
+            'explicit live' => [$archived . '|url-status=live', true],
+            'explicit live with comment' => [$archived . '|url-status=live<!-- keep -->', true],
+            'unknown status' => [$archived . '|url-status=bot: unknown', true],
+            'legacy live status' => [$archived . '|deadurl=no', true],
+            'legacy hyphenated live status' => [$archived . '|dead-url=no', true],
+            'explicit dead' => [$archived . '|url-status=dead', false],
+            'explicit deviated' => [$archived . '|url-status=deviated', false],
+            'explicit unfit' => [$archived . '|url-status=unfit', false],
+            'explicit usurped' => [$archived . '|url-status=usurped', false],
+            'dead without archive' => ['|url-status=dead', false],
+            'unarchived' => ['', true],
+            'archive date only' => ['|archive-date=30 October 2012', true],
+            'blank archive' => ['|archive-url=', true],
+            'malformed archive' => ['|archive-url=not a URL', true],
+            'save command' => ['|archive-url=https://web.archive.org/save/https://www.cnn.com/2020/01/01/example/index.html', true],
+            'wildcard search' => ['|archive-url=https://web.archive.org/web/*/https://www.cnn.com/2020/01/01/example/index.html', true],
+        ];
+    }
+
+    #[DataProvider('archiveStatusProvider')]
+    public function testArchivedOriginalUrlLookup(string $parameters, bool $lookup): void {
+        if (!function_exists('uopz_set_return') || !function_exists('uopz_unset_return')) {
+            $this->markTestSkipped('uopz is required to stub Citoid');
+        }
+        $url = 'https://www.cnn.com/2020/01/01/example/index.html';
+        $template = $this->make_citation('{{cite web|title=Example article|url=' . $url . $parameters . '}}');
+        $before = $template->parsed_text();
+        $requests = [];
+        $this->assertTrue(uopz_set_return(Zotero::class, 'zotero_request', static function (string $requested) use (&$requests): string {
+            $requests[] = $requested;
+            return 'No items returned from any translator';
+        }, true));
+        try {
+            $expected = $lookup ? [$url] : [];
+            Zotero::expand_by_zotero($template);
+            $this->assertSame($expected, $requests);
+            $this->assertSame($before, $template->parsed_text());
+
+            $requests = [];
+            Zotero::verify_cnn_byline($template);
+            $this->assertSame($expected, $requests);
+            $this->assertSame($before, $template->parsed_text());
+        } finally {
+            $this->assertTrue(uopz_unset_return(Zotero::class, 'zotero_request'));
+        }
+    }
+
+    public function testArchivedOriginalDoesNotBlockOtherLookupUrls(): void {
+        if (!function_exists('uopz_set_return') || !function_exists('uopz_unset_return')) {
+            $this->markTestSkipped('uopz is required to stub Citoid');
+        }
+        $url = 'https://example.test/Study';
+        $archive = '|archive-url=https://web.archive.org/web/20200101000000/' . $url;
+        $requests = [];
+        $this->assertTrue(uopz_set_return(Zotero::class, 'zotero_request', static function (string $requested) use (&$requests): string {
+            $requests[] = $requested;
+            return 'No items returned from any translator';
+        }, true));
+        try {
+            $template = $this->make_citation('{{cite web|url=' . $url . $archive . '}}');
+            $alternate = 'https://doi.org/10.5555/example';
+            Zotero::expand_by_zotero($template, $alternate, true);
+            $this->assertSame([$alternate], $requests);
+
+            $requests = [];
+            $template = $this->make_citation('{{cite book|chapter-url=' . $url . $archive . '}}');
+            Zotero::expand_by_zotero($template);
+            $this->assertSame([$url], $requests);
+
+            $requests = [];
+            $template = $this->make_citation('{{cite web|url=https://web.archive.org/web/20200101000000/' . $url . '}}');
+            Zotero::expand_by_zotero($template);
+            $this->assertSame(['https://web.archive.org/web/20200101000000/' . $url], $requests);
+        } finally {
+            $this->assertTrue(uopz_unset_return(Zotero::class, 'zotero_request'));
+        }
+    }
+
     /**
      * Exercise the complete malformed-field guard before metadata reaches a
      * citation template. Invalid data must not silently become citation text.

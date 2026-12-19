@@ -203,9 +203,36 @@ final class Zotero {
         return false;
     }
 
+    private static function original_url_is_unusable(Template $template): bool {
+        $status = mb_strtolower($template->get_without_comments_and_placeholders('url-status'));
+        if ($status !== '') {
+            return in_array($status, BAD_URL_STATUS, true);
+        }
+
+        // Preserve explicitly provided legacy statuses until normal citation
+        // tidying has converted them to url-status.
+        if ($template->get_without_comments_and_placeholders('dead-url') !== '' ||
+            $template->get_without_comments_and_placeholders('deadurl') !== '') {
+            return false;
+        }
+
+        // CS1 defaults an archived URL to dead when url-status is absent or
+        // empty (Template:Citation Style documentation/url). Do not infer
+        // this for chapter-url alone or for malformed archive links.
+        if ($template->get_without_comments_and_placeholders('url') === '') {
+            return false;
+        }
+        foreach (['archive-url', 'archiveurl'] as $param) {
+            if (archive_url_valid($template->get_without_comments_and_placeholders($param))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static function verify_cnn_byline(Template $template): void {
         $url = $template->get3('url');
-        if (in_array($template->get('url-status'), BAD_URL_STATUS, true) ||
+        if (self::original_url_is_unusable($template) ||
             $url !== $template->get_without_comments_and_placeholders('url') ||
             preg_match(REGEXP_IS_URL, $url) !== 1
         ) {
@@ -962,7 +989,7 @@ final class Zotero {
     ): void {
         $access_date = 0;
         if (is_null($url)) {
-            if (in_array($template->get('url-status'), BAD_URL_STATUS, true)) {
+            if (self::original_url_is_unusable($template)) {
                 return;
             }
             $access = strtotime(tidy_date($template->get('accessdate') . ' ' . $template->get('access-date'), false));
