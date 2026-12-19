@@ -70,10 +70,13 @@ if (!page_batch_input_within_limit($pages)) {
     exit(0);
 }
 
-// Do not open session until we know we have good data
-session_start(public_session_start_options());
-$csrf_token = ensure_session_csrf_token($_SESSION);
-session_write_close();
+// Only web requests need a session, and only after validating the page list.
+$csrf_token = '';
+if (PHP_SAPI !== 'cli') {
+    session_start(public_session_start_options());
+    $csrf_token = ensure_session_csrf_token($_SESSION);
+    session_write_close();
+}
 
 if ($from_get) {
     // Authenticate while REQUEST_URI still contains the GET action. OAuth can then return here
