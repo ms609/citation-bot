@@ -56,7 +56,7 @@ final class CitoidOfflineCoverageTest extends testBaseClass {
         $requests = [];
         $this->assertTrue(uopz_set_return(Zotero::class, 'zotero_request', static function (string $requested) use (&$requests): string {
             $requests[] = $requested;
-            return '[]';
+            return 'No items returned from any translator';
         }, true));
         try {
             $expected = $lookup ? [$url] : [];
@@ -82,7 +82,7 @@ final class CitoidOfflineCoverageTest extends testBaseClass {
         $requests = [];
         $this->assertTrue(uopz_set_return(Zotero::class, 'zotero_request', static function (string $requested) use (&$requests): string {
             $requests[] = $requested;
-            return '[]';
+            return 'No items returned from any translator';
         }, true));
         try {
             $template = $this->make_citation('{{cite web|url=' . $url . $archive . '}}');
