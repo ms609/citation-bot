@@ -7,6 +7,7 @@ declare(strict_types=1);
  */
 
 require_once dirname(__DIR__, 2) . '/testBaseClass.php';
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
 
 final class WebToolsPageBatchTest extends testBaseClass {
@@ -379,6 +380,79 @@ final class WebToolsPageBatchTest extends testBaseClass {
 
         $this->assertSame($level, ob_get_level());
         $this->assertArrayNotHasKey(self::BUFFER_KEY, $GLOBALS);
+    }
+
+    /** @return array<string, array{bool, bool, bool, bool, bool}> */
+    public static function progressStreamingProvider(): array {
+        return [
+            'admitted web run' => [true, false, false, true, true],
+            'rejected web run' => [true, false, false, false, false],
+            'CI run' => [true, true, false, true, false],
+            'CLI run' => [false, false, false, true, false],
+            'outer output buffer' => [true, false, true, true, false],
+        ];
+    }
+
+    #[DataProvider('progressStreamingProvider')]
+    public function testProgressStreamingOnlyStartsAfterAdmission(
+        bool $html,
+        bool $ci,
+        bool $outer_buffer,
+        bool $admitted,
+        bool $expect_streaming
+    ): void {
+        if (!function_exists('exec') || !function_exists('uopz_set_hook')) {
+            $this->markTestSkipped('This test requires exec and uopz.');
+        }
+
+        // Use a fresh process so PHPUnit's own output buffers are not disturbed
+        // and ob_get_level() really is zero after admission in the normal case.
+        $web_tools = realpath(dirname(__DIR__, 3) . '/src/includes/WebTools.php');
+        $this->assertIsString($web_tools);
+        $script = <<<'PHP'
+define('HTML_OUTPUT', $argv[2] === '1');
+define('CI', $argv[3] === '1');
+require_once $argv[1];
+$events = [];
+uopz_set_hook('ob_implicit_flush', static function (bool $enable) use (&$events): void {
+    $events[] = ['implicit', $enable, ob_get_level(), isset($GLOBALS['citation_bot_admission_buffer_level'])];
+});
+uopz_set_hook('flush', static function () use (&$events): void {
+    $events[] = ['flush', ob_get_level()];
+});
+if ($argv[4] === '1') {
+    ob_start();
+    echo 'outer';
+}
+bot_admission_buffer_start();
+$before = $events;
+if ($argv[5] === '1') {
+    bot_start_page_progress_streaming();
+} else {
+    bot_admission_buffer_flush();
+}
+$level = ob_get_level();
+$outer = $level === 1 ? ob_get_clean() : null;
+echo json_encode([$before, $events, $level, $outer, isset($GLOBALS['citation_bot_admission_buffer_level'])], JSON_THROW_ON_ERROR);
+PHP;
+        $command = escapeshellarg(PHP_BINARY) . ' -d implicit_flush=0 -d output_buffering=0 -d zlib.output_compression=0 -r ' .
+            escapeshellarg($script) . ' -- ' . escapeshellarg($web_tools) . ' ' .
+            (int) $html . ' ' . (int) $ci . ' ' . (int) $outer_buffer . ' ' . (int) $admitted . ' 2>&1';
+        $output = [];
+        $status = -1;
+        exec($command, $output, $status); // phpcs:ignore
+        $body = implode("\n", $output);
+        $this->assertSame(0, $status, $body);
+        $this->assertSame(
+            [
+                [],
+                $expect_streaming ? [['implicit', true, 0, false], ['flush', 0]] : [],
+                $outer_buffer ? 1 : 0,
+                $outer_buffer ? 'outer' : null,
+                false,
+            ],
+            json_decode($body, true, 512, JSON_THROW_ON_ERROR)
+        );
     }
 
     // ---- gating helpers when HTML output is off ------------------------------

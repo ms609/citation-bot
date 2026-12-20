@@ -310,13 +310,6 @@ if (CI || isset($argv)) {
     define("HTML_OUTPUT", true);
 }
 
-// This is needed because the Gadget API expects only JSON back, therefore ALL output from the citation bot is thrown away
-if (setup_is_gadget_request()) {
-    define("FLUSHING_OKAY", true);
-} else {
-    define("FLUSHING_OKAY", false);
-}
-
 if (setup_request_has('slow') || CI || (isset($argv) && in_array('--slow', $argv, true))) {
     define("SLOW_MODE", true);
 } else {

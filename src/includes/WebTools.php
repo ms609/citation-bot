@@ -305,6 +305,19 @@ function bot_admission_buffer_flush(): void {
     unset($GLOBALS['citation_bot_admission_buffer_level']);
 }
 
+/**
+ * Start streaming only after successful page-run admission. Other callers
+ * flush the admission buffer to finish an error page, not to start a run.
+ */
+function bot_start_page_progress_streaming(): void {
+    bot_admission_buffer_flush();
+    if (HTML_OUTPUT && !CI && ob_get_level() === 0) {
+        ob_implicit_flush(true);
+        // Send the initial page header before the first potentially slow operation.
+        flush();
+    }
+}
+
 /** Humanize an already-buffered Retry-After value. */
 function big_run_humanize_wait(int $seconds): string {
     $seconds = max(1, $seconds);
@@ -633,7 +646,7 @@ function edit_a_list_of_pages(
     }
 
     // Admission is final; from here onward normal progress output may stream.
-    bot_admission_buffer_flush();
+    bot_start_page_progress_streaming();
 
     $page = new Page();
     $done = 0;
@@ -644,7 +657,6 @@ function edit_a_list_of_pages(
     $pages_edit_conflict = [];
 
     foreach ($pages_in_category as $page_title) {
-        flush(); // Only call to flush in normal code, since calling flush breaks headers and sessions
         big_jobs_check_killed();
         if ($big_run_entry_id !== null) {
             big_run_heartbeat_or_stop($big_run_entry_id);
