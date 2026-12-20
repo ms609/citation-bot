@@ -76,4 +76,37 @@ final class MediaWikiResponseInteractionTest extends testBaseClass {
         $this->assertNull(page_details_from_api_response($response));
         $this->assertNull(WikipediaBot::first_page_from_response($response));
     }
+
+    public function testMalformedWriteWarningsAreRejected(): void {
+        foreach (['prop', 'info'] as $field) {
+            foreach ([new stdClass(), [], null] as $value) {
+                $response = (object) ['warnings' => (object) [$field => (object) ['*' => $value]]];
+                $this->assertNull(WikipediaBot::response2page($response));
+            }
+        }
+    }
+
+    public function testUserTokenRequiresAValidStringAndContainsTransportErrors(): void {
+        if (!function_exists('uopz_set_return')) {
+            $this->markTestSkipped('Requires uopz');
+        }
+        $api = new WikipediaBot();
+        $method = new ReflectionMethod(WikipediaBot::class, 'user_csrf_token');
+        $client = MediaWiki\OAuthClient\Client::class;
+        foreach (['{', '{}', '[]', '{"query":{"tokens":{"csrftoken":{}}}}',
+            '{"query":{"tokens":{"csrftoken":123}}}', '{"query":{"tokens":{"csrftoken":" "}}}',
+            '{"query":{"tokens":{"csrftoken":"valid"}}}', 'transport'] as $raw) {
+            $this->assertTrue(uopz_set_return($client, 'makeOAuthCall', static function () use ($raw): string {
+                if ($raw === 'transport') {
+                    throw new RuntimeException('Offline');
+                }
+                return $raw;
+            }, true));
+            try {
+                $this->assertSame(str_contains($raw, 'valid') ? 'valid' : null, $method->invoke($api));
+            } finally {
+                $this->assertTrue(uopz_unset_return($client, 'makeOAuthCall'));
+            }
+        }
+    }
 }
