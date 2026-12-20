@@ -139,6 +139,28 @@ final class KillBigJobPageBranchesTest extends PHPUnit\Framework\TestCase {
 
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
+    public function testUnavailableStorageIsNotReportedAsAMissingJob(): void {
+        if (!function_exists('uopz_set_return')) {
+            $this->markTestSkipped('Requires uopz');
+        }
+        $this->prepareRequest('POST', 4242, 'test-token');
+        $_POST = ['csrf_token' => 'test-token'];
+        require_once dirname(__DIR__, 2) . '/src/includes/big_jobs.php';
+        $this->assertTrue(uopz_set_return('big_jobs_state_directory', static function (): never {
+            throw new RuntimeException('Private path');
+        }, true));
+        try {
+            $body = $this->runPage();
+        } finally {
+            $this->assertTrue(uopz_unset_return('big_jobs_state_directory'));
+        }
+        $this->assertSame(503, http_response_code());
+        $this->assertStringContainsString('Large job storage is unavailable', $body);
+        $this->assertStringNotContainsString('Private path', $body);
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     public function testConfirmedPostFlagsAnExistingLargeJobForStopping(): void {
         $user_id = random_int(1000000, 9999999);
         $token = 'kill-big-job-branches-token';

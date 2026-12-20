@@ -342,6 +342,35 @@ final class BigJobsEdgeCaseTest extends PHPUnit\Framework\TestCase {
 
     // ---- terminal page ---------------------------------------------------------
 
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testStorageFailureStopsRunAndShutdownStillClosesHandle(): void {
+        $this->requireUopz();
+        $handle = $this->enterLargeRunMode();
+        $path = big_jobs_name();
+        $this->assertTrue(uopz_set_return('big_jobs_state_directory', static function (): never {
+            throw new RuntimeException('Unavailable private path');
+        }, true));
+        ob_start();
+        try {
+            $stopped = $this->endsTheRequest(static function (): void {
+                big_jobs_check_killed();
+            });
+            $this->assertNull(big_jobs_kill());
+            big_jobs_we_died($handle);
+        } finally {
+            $body = (string) ob_get_clean();
+            $this->assertTrue(uopz_unset_return('big_jobs_state_directory'));
+        }
+        $this->assertTrue($stopped);
+        $this->assertSame(503, http_response_code());
+        $this->assertStringContainsString('Large job storage is unavailable', $body);
+        $this->assertStringNotContainsString('private path', $body);
+        $this->assertFalse(is_resource($handle));
+        $this->assertNull(big_jobs_current_lock_file());
+        $this->assertFileExists($path);
+    }
+
     public function testStopPageEscapesTheMessageAndEndsTheRequest(): void {
         $level = ob_get_level();
         ob_start();
