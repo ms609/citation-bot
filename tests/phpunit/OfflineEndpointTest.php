@@ -225,10 +225,17 @@ final class OfflineEndpointTest extends TestCase {
         ];
     }
 
-    public function testLinkedPageContinuationFailureReleasesLeaseBeforeRendering(): void {
+    #[DataProvider('linkedPageContinuationFailures')]
+    public function testLinkedPageContinuationFailureReleasesLeaseBeforeRendering(string $title): void {
+        foreach (['discovery-state', 'state-after-discovery'] as $snapshot) {
+            $path = self::$root . '/' . $snapshot;
+            if (is_file($path)) {
+                $this->assertTrue(unlink($path));
+            }
+        }
         $session = $this->seedSession('?authorized=1');
         $response = $this->request('/tools/linked_pages.php', [
-            'linkpage' => 'User:Fixture/Example',
+            'linkpage' => $title,
             'csrf_token' => 'csrf-before-oauth',
         ], ['Cookie: PHPSESSID=' . $session['id']]);
 
@@ -239,6 +246,14 @@ final class OfflineEndpointTest extends TestCase {
         $this->assertCount(1, $discovery);
         $this->assertSame('probe', array_values($discovery)[0]['phase']);
         $this->assertSame([], $this->readEntries(self::$root . '/state-after-discovery'));
+    }
+
+    /** @return array<string, array{string}> */
+    public static function linkedPageContinuationFailures(): array {
+        return [
+            'failed request' => ['User:Fixture/Example'],
+            'repeated continuation' => ['User:Fixture/Cycle'],
+        ];
     }
 
     /** @return array<string, array{phase: string}> */

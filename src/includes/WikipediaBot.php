@@ -477,7 +477,7 @@ final class WikipediaBot {
      * A continuation consists of the module cursor and the generic MediaWiki cursor.
      * Track both so a cycle cannot keep discovery running without adding pages.
      *
-     * @param array<string, true> $seen
+     * @param array<string, true> &$seen
      */
     public static function remember_continuation(array &$seen, string $cursor, string $generic): bool {
         $key = mb_strlen($cursor, '8bit') . ':' . $cursor . $generic;

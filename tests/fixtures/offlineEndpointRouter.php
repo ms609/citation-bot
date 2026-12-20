@@ -79,18 +79,30 @@ switch ($endpoint) {
         }, true);
         /** @psalm-suppress UnusedFunctionCall */
         uopz_set_return(WikipediaBot::class, 'read_details', static function (string $title): stdClass {
-            return WikipediaBot::decode_object_response($title === 'User:Fixture/Example'
+            return WikipediaBot::decode_object_response(in_array($title, ['User:Fixture/Example', 'User:Fixture/Cycle'], true)
                 ? '{"query":{"pages":{"1":{"ns":2}}}}'
                 : '{}');
         }, true);
         /** @psalm-suppress UnusedFunctionCall */
         uopz_set_return(WikipediaBot::class, 'linked_pages_batch', static function (string $title, ?array $continuation): ?array {
+            static $calls = 0;
+            if (++$calls > 2) {
+                throw new LogicException('Repeated continuation was submitted again');
+            }
+            $batch = [
+                'links' => [['ns' => 0, 'title' => 'Example']],
+                'continue' => ['gplcontinue' => 'next-page', 'continue' => 'next'],
+                'scanned' => 1,
+            ];
             if ($continuation === null) {
-                return ['links' => [['ns' => 0, 'title' => 'Example']], 'continue' => ['continue' => 'next'], 'scanned' => 1];
+                return $batch;
+            }
+            if ($continuation !== $batch['continue']) {
+                throw new LogicException('Incorrect continuation was submitted');
             }
             $state = file_get_contents(big_run_state_directory(request_rate_limit_base_directory()) . '/' . BIG_RUN_STATE_FILE);
             file_put_contents(request_rate_limit_base_directory() . '/discovery-state', (string) $state);
-            return null;
+            return $title === 'User:Fixture/Cycle' ? $batch : null;
         }, true);
         uopz_set_hook('bot_admission_buffer_flush', static function (): void {
             $path = big_run_state_directory(request_rate_limit_base_directory()) . '/' . BIG_RUN_STATE_FILE;
