@@ -150,10 +150,39 @@ function big_jobs_stop_page(string $message): never {
     exit(0);
 }
 
+/**
+ * Both path resolution and guard lookup validate the state directory.
+ * A failed validation must never lead to use of an unchecked fallback path.
+ *
+ * @return array{string, resource|false}|null
+ */
+function big_jobs_lease_paths(): ?array {
+    try {
+        return [big_jobs_name(), big_jobs_open_guard()];
+    } catch (RuntimeException $exception) {
+        if (function_exists('bot_debug_log')) {
+            bot_debug_log($exception->getMessage());
+        }
+        return null;
+    }
+}
+
+/** @return array{string, resource|false} */
+function big_jobs_require_lease_paths(): array {
+    $lease = big_jobs_lease_paths();
+    if ($lease === null) {
+        if (!headers_sent()) {
+            http_response_code(503);
+        }
+        big_jobs_stop_page('Large job storage is unavailable. Stopping this run.');
+    }
+    return $lease;
+}
+
 /** @param resource $lock_file */
 function big_jobs_we_died($lock_file): void {
-    $path = big_jobs_name();
-    $guard = big_jobs_open_guard();
+    // Even when storage is unavailable, release the process-local handle below.
+    [$path, $guard] = big_jobs_lease_paths() ?? ['', false];
     if ($guard !== false) {
         if (@flock($guard, LOCK_EX)) {
             if (big_jobs_owns_path($lock_file, $path)) {
@@ -180,8 +209,7 @@ function big_jobs_acquire_large_run(): void {
         return;
     }
 
-    $fn = big_jobs_name();
-    $guard = big_jobs_open_guard();
+    [$fn, $guard] = big_jobs_require_lease_paths();
     if ($guard === false || !@flock($guard, LOCK_EX)) {
         if ($guard !== false) {
             @fclose($guard);
@@ -253,9 +281,8 @@ function big_jobs_heartbeat(?int $now = null): bool {
         big_jobs_stop_after_ownership_loss();
     }
 
-    $lfile = big_jobs_name();
+    [$lfile, $guard] = big_jobs_require_lease_paths();
     $kfile = $lfile . '_kill_job';
-    $guard = big_jobs_open_guard();
     if ($guard === false || !@flock($guard, LOCK_EX)) {
         if ($guard !== false) {
             @fclose($guard);
@@ -339,9 +366,13 @@ function big_jobs_check_killed(): void {
     big_jobs_heartbeat();
 }
 
-function big_jobs_kill(): bool {
-    $lfile = big_jobs_name();
-    $guard = big_jobs_open_guard();
+/** Return null when the state directory cannot be validated. */
+function big_jobs_kill(): ?bool {
+    $lease = big_jobs_lease_paths();
+    if ($lease === null) {
+        return null;
+    }
+    [$lfile, $guard] = $lease;
     if ($guard === false || !@flock($guard, LOCK_EX)) {
         if ($guard !== false) {
             @fclose($guard);
