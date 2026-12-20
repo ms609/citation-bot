@@ -382,4 +382,53 @@ final class WebToolsTest extends testBaseClass {
             big_run_busy_page_message('retry_later', null, 2)
         );
     }
+
+    public function testExhaustedRetriesCountOncePerPageAndSuccessResets(): void {
+        $failures = 0;
+        $attempts = 0;
+        $fail = static function () use (&$attempts): bool {
+            ++$attempts;
+            return false;
+        };
+        for ($page = 1; $page <= 5; ++$page) {
+            $this->assertFalse(run_page_write($fail, $failures));
+            $this->assertSame($page, $failures);
+            $this->assertSame($page * (MAX_TRIES + 1), $attempts);
+        }
+        $attempts = 0;
+        $this->assertTrue(run_page_write(static function () use (&$attempts): bool {
+            return ++$attempts === 2;
+        }, $failures));
+        $this->assertSame(0, $failures);
+    }
+
+    public function testBatchStopsAfterFiveFailedPageWrites(): void {
+        if (!function_exists('uopz_set_return')) {
+            $this->markTestSkipped('Requires uopz');
+        }
+        $pages = [];
+        $this->assertTrue(uopz_set_return(Page::class, 'get_text_from', static function (string $title) use (&$pages): bool {
+            $pages[] = $title;
+            return true;
+        }, true));
+        $this->assertTrue(uopz_set_return(Page::class, 'expand_text', true));
+        $this->assertTrue(uopz_set_return(Page::class, 'write', false));
+        $this->assertTrue(uopz_set_return('report_error', static function (string $message): never {
+            throw new RuntimeException($message);
+        }, true));
+        ob_start();
+        try {
+            edit_a_list_of_pages(['One', 'Two', 'Three', 'Four', 'Five', 'Six'], new WikipediaBot(), 'Test');
+            $this->fail('Expected the repeated write failure safeguard');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('Stopping on page Five', $exception->getMessage());
+        } finally {
+            ob_end_clean();
+            $this->assertTrue(uopz_unset_return('report_error'));
+            $this->assertTrue(uopz_unset_return(Page::class, 'write'));
+            $this->assertTrue(uopz_unset_return(Page::class, 'expand_text'));
+            $this->assertTrue(uopz_unset_return(Page::class, 'get_text_from'));
+        }
+        $this->assertSame(['One', 'Two', 'Three', 'Four', 'Five'], $pages);
+    }
 }
