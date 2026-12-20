@@ -46,4 +46,15 @@ final class PageRetryBoundaryInteractionTest extends testBaseClass {
         $this->assertTrue($result);
         $this->assertSame(2, $calls);
     }
+
+    public function testPlaceholderFailsOnlyTheAffectedPage(): void {
+        $page = new Page();
+        $original = 'Literal citation_bot_placeholder in ordinary text.';
+        $page->parse_text($original);
+        $this->assertNull(run_page_with_exception_boundary('First', $page->expand_text(...)));
+        $this->assertSame($original, $page->parsed_text());
+
+        $page->parse_text('Unchanged text.');
+        $this->assertFalse(run_page_with_exception_boundary('Next', $page->expand_text(...)));
+    }
 }
