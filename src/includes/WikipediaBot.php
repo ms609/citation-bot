@@ -474,6 +474,21 @@ final class WikipediaBot {
     }
 
     /**
+     * A continuation consists of the module cursor and the generic MediaWiki cursor.
+     * Track both so a cycle cannot keep discovery running without adding pages.
+     *
+     * @param array<string, true> $seen
+     */
+    public static function remember_continuation(array &$seen, string $cursor, string $generic): bool {
+        $key = mb_strlen($cursor, '8bit') . ':' . $cursor . $generic;
+        if (isset($seen[$key])) {
+            return false;
+        }
+        $seen[$key] = true;
+        return true;
+    }
+
+    /**
      * Normalize existing article links from a MediaWiki parse response.
      *
      * @return array<array{ns: int, title: string}>|null
@@ -631,6 +646,7 @@ final class WikipediaBot {
         if ($cat === '') {
             return [];
         }
+        $seen_cursors = [];
         $list = [];
         $vars = [
             "cmtitle" => "Category:{$cat}", // Do not urlencode.
@@ -649,8 +665,22 @@ final class WikipediaBot {
             }
             array_push($list, ...$titles);
             $continue = $res->continue->cmcontinue ?? null;
-            $vars["cmcontinue"] = is_string($continue) && $continue !== '' ? $continue : false;
-        } while ($vars["cmcontinue"]);
+            $generic_continue = $res->continue->continue ?? null;
+            if (!is_string($continue) || $continue === '') {
+                break;
+            }
+            $generic_continue = is_string($generic_continue) ? $generic_continue : '';
+            if (!self::remember_continuation($seen_cursors, $continue, $generic_continue)) {
+                report_warning('Repeated category continuation token. Cancelling discovery.');
+                return [];
+            }
+            $vars['cmcontinue'] = $continue;
+            if ($generic_continue !== '') {
+                $vars['continue'] = $generic_continue;
+            } else {
+                unset($vars['continue']);
+            }
+        } while (true);
         return $list;
     }
 
@@ -681,6 +711,7 @@ final class WikipediaBot {
             return [];
         }
 
+        $seen_cursors = [];
         $list = [];
         $seen = [];
         $bulk_signaled = false;
@@ -739,14 +770,22 @@ final class WikipediaBot {
             }
 
             $continue = $decoded->continue->cmcontinue ?? null;
-            $vars['cmcontinue'] = is_string($continue) && $continue !== '' ? $continue : false;
             $generic_continue = $decoded->continue->continue ?? null;
+            if (!is_string($continue) || $continue === '') {
+                break;
+            }
+            $generic_continue = is_string($generic_continue) ? $generic_continue : '';
+            if (!self::remember_continuation($seen_cursors, $continue, $generic_continue)) {
+                report_warning('Repeated category continuation token. Cancelling discovery.');
+                return [];
+            }
+            $vars['cmcontinue'] = $continue;
             if (
                 !$bulk_signaled &&
                 big_run_discovery_probe_requires_lease(
                     $raw_members_scanned,
                     $probe_batches,
-                    (bool) $vars['cmcontinue']
+                    true
                 )
             ) {
                 $bulk_signaled = true;
@@ -758,7 +797,7 @@ final class WikipediaBot {
                 $remaining = max(1, $max_titles - count($list));
                 $vars['cmlimit'] = (string) min(500, $remaining);
             }
-        } while ($vars['cmcontinue']);
+        } while (true);
 
         return $list;
     }
