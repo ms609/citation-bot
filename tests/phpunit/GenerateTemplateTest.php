@@ -13,6 +13,41 @@ require_once dirname(__DIR__) . '/testBaseClass.php';
 
 final class GenerateTemplateTest extends testBaseClass {
 
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testExpansionFailureDiscardsPartialOutput(): void {
+        if (!function_exists('uopz_set_return')) {
+            $this->markTestSkipped('Requires uopz');
+        }
+        $this->assertTrue(uopz_set_return('request_rate_limit_consume_layered', null));
+        $this->assertTrue(uopz_set_return(Page::class, 'expand_text', static function (): never {
+            echo 'partial output';
+            throw new TypeError('private details');
+        }, true));
+        $this->assertTrue(uopz_set_return('exit', static function (): never {
+            throw new RuntimeException('stopped');
+        }, true));
+        $_SERVER['QUERY_STRING'] = 'jstor=373737';
+        parse_str($_SERVER['QUERY_STRING'], $_GET);
+        ob_start();
+        try {
+            require dirname(__DIR__, 2) . '/src/generate_template.php';
+            $this->fail('Expected an error response');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('stopped', $exception->getMessage());
+        } finally {
+            $body = (string) ob_get_clean();
+            $this->assertTrue(uopz_unset_return('exit'));
+            $this->assertTrue(uopz_unset_return(Page::class, 'expand_text'));
+            $this->assertTrue(uopz_unset_return('request_rate_limit_consume_layered'));
+        }
+        $this->assertSame(500, http_response_code());
+        $this->assertStringContainsString('Unable to generate citation.', $body);
+        $this->assertStringNotContainsString('partial output', $body);
+        $this->assertStringNotContainsString('private details', $body);
+        $this->assertTemplateFooter($body);
+    }
+
     #[DataProvider('generatedUnicodeCases')]
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]

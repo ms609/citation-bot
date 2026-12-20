@@ -82,31 +82,44 @@ if ($retry_after !== null) {
 }
 unset($retry_after);
 
-echo '<!DOCTYPE html><html lang="en" dir="ltr"><head><meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta http-equiv="Content-Type" content="text/html; charset=utf-8" /><link rel="stylesheet" type="text/css" href="assets/results.css" /><title>Make a Template</title></head><body><a href="#main-content" class="skip-link">Skip to main content</a><header><h1>Citation Bot – Generate Template</h1></header><main id="main-content"><h2>Generated citation template</h2><pre>';
+// Keep partial progress out of the response if expansion fails.
+$initial_level = ob_get_level();
+ob_start();
+try {
+    echo '<!DOCTYPE html><html lang="en" dir="ltr"><head><meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta http-equiv="Content-Type" content="text/html; charset=utf-8" /><link rel="stylesheet" type="text/css" href="assets/results.css" /><title>Make a Template</title></head><body><a href="#main-content" class="skip-link">Skip to main content</a><header><h1>Citation Bot – Generate Template</h1></header><main id="main-content"><h2>Generated citation template</h2><pre>';
 
-$t = new Template();
-$t->parse_text('{{cite web }}');
-/**
- * The user sent this in, so we declare it to not be tainted, and we do some checking
- * @psalm-taint-escape ssrf
- * @psalm-taint-escape html
- */
-$t->set($param, $value);
-$text = $t->parsed_text();
-unset($t, $param, $value);
+    $t = new Template();
+    $t->parse_text('{{cite web }}');
+    /**
+     * The user sent this in, so we declare it to not be tainted, and we do some checking
+     * @psalm-taint-escape ssrf
+     * @psalm-taint-escape html
+     */
+    $t->set($param, $value);
+    $text = $t->parsed_text();
+    unset($t, $param, $value);
 
-$page = new Page();
-$page->parse_text($text);
-$page->expand_text();
-$text = wiki_output_nfc($page->parsed_text());
-unset($page);
+    $page = new Page();
+    $page->parse_text($text);
+    $page->expand_text();
+    $text = wiki_output_nfc($page->parsed_text());
+    unset($page);
+} catch (Throwable $exception) {
+    while (ob_get_level() > $initial_level) {
+        ob_end_clean();
+    }
+    bot_debug_log('Template generation failed: ' . $exception::class);
+    die_in_template('Unable to generate citation.', 500);
+}
 
 if ($text === null) {
     http_response_code(500);
     echo 'Unable to normalize generated citation.';
     bot_html_footer(template_generator: true);
+    ob_end_flush();
     return;
 }
 
 echo "\n\n", echoable('<ref>' . $text . '</ref>'), "\n\n";
 bot_html_footer(template_generator: true);
+ob_end_flush();
