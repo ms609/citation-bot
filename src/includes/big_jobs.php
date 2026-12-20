@@ -343,20 +343,10 @@ function big_jobs_maybe_heartbeat(?int $now = null): void {
 }
 
 function big_jobs_check_overused(int $page_count): void {
-    static $reported = false;
-
     if (!HTML_OUTPUT || $page_count < 50) {
         return;
     }
-
     big_jobs_acquire_large_run();
-    if (!$reported) {
-        $reported = true;
-        report_warning(
-            "Large job mode: running " . $page_count .
-            " pages — detailed per-parameter output is suppressed to conserve memory."
-        );
-    }
 }
 
 function big_jobs_check_killed(): void {
