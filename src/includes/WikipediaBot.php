@@ -285,12 +285,10 @@ final class WikipediaBot {
         // No obvious errors; looks like we're good to go ahead and edit
         $auth_token = $response->query->tokens->csrftoken;
         if (defined('EDIT_AS_USER')) {  // @codeCoverageIgnoreStart
-            $auth_token = (string) @json_decode( $this->user_client->makeOAuthCall(
-                $this->user_token,
-                API_ROOT . '?action=query&meta=tokens&format=json'
-             ) )->query->tokens->csrftoken;
-            if ($auth_token === '') {
-                report_error('unable to get user tokens');
+            $auth_token = $this->user_csrf_token();
+            if ($auth_token === null) {
+                report_warning('Unable to obtain a user edit token. Skipping this write.');
+                return false;
             }
         }                              // @codeCoverageIgnoreEnd
         $submit_vars = [
@@ -330,19 +328,33 @@ final class WikipediaBot {
         return true;
     }
 
+    private function user_csrf_token(): ?string {
+        try {
+            $raw = $this->user_client->makeOAuthCall(
+                $this->user_token,
+                API_ROOT . '?action=query&meta=tokens&format=json'
+            );
+            $response = json_decode($raw, false, 32, JSON_THROW_ON_ERROR);
+        } catch (Throwable $exception) {
+            bot_debug_log('Wikipedia user token request failed: ' . $exception::class);
+            return null;
+        }
+        $token = $response->query->tokens->csrftoken ?? null;
+        return is_string($token) && mb_trim($token) !== '' ? $token : null;
+    }
+
     public static function response2page(?object $response): ?stdClass {
         if ($response === null) {
             report_warning("Write request failed");
             return null;
         }
         if (isset($response->warnings)) {
-            if (isset($response->warnings->prop)) {
-                report_warning(echoable((string) $response->warnings->prop->{'*'}));
-                return null;
-            }
-            if (isset($response->warnings->info)) {
-                report_warning(echoable((string) $response->warnings->info->{'*'}));
-                return null;
+            foreach (['prop', 'info'] as $field) {
+                if (isset($response->warnings->{$field})) {
+                    $warning = $response->warnings->{$field}->{'*'} ?? null;
+                    report_warning(is_string($warning) ? echoable($warning) : 'Malformed Wikipedia warning.');
+                    return null;
+                }
             }
         }
         if (!isset($response->batchcomplete)) {
@@ -1093,12 +1105,10 @@ final class WikipediaBot {
             }
         }
         if (defined('EDIT_AS_USER')) {
-            $auth_token = (string) @json_decode($this->user_client->makeOAuthCall(
-                $this->user_token,
-                API_ROOT . '?action=query&meta=tokens&format=json'
-             ))->query->tokens->csrftoken;
-            if ($auth_token === '') {
-                report_error('unable to get user tokens');
+            $auth_token = $this->user_csrf_token();
+            if ($auth_token === null) {
+                report_warning('Unable to obtain a user edit token. Skipping this write.');
+                return false;
             }
         }
         $vars = [
