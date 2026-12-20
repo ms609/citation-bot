@@ -49,7 +49,7 @@ final class BigJobsCoverageTest extends PHPUnit\Framework\TestCase {
 
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
-    public function testLargeJobCanBeAcquiredDuringDiscoveryAndReportedAtFinalCount(): void {
+    public function testLargeJobCanBeAcquiredDuringDiscoveryAndRecheckedAtFinalCount(): void {
         try {
             /** @psalm-suppress UnusedFunctionCall */
             uopz_redefine('HTML_OUTPUT', true);
@@ -88,12 +88,14 @@ final class BigJobsCoverageTest extends PHPUnit\Framework\TestCase {
             $this->assertSame(big_jobs_state_directory(), dirname($lock_name));
             $this->assertArrayNotHasKey('big_jobs_coverage_warning', $GLOBALS);
 
-            // Final admission/reporting is idempotent and uses the final count.
+            // Final admission is silent now that detailed output is restored.
+            // It must retain the lease acquired during discovery.
+            $lock_file = big_jobs_current_lock_file();
+            $this->assertIsResource($lock_file);
             big_jobs_check_overused(73);
-            $this->assertStringContainsString(
-                'Large job mode: running 73 pages',
-                (string) ($GLOBALS['big_jobs_coverage_warning'] ?? '')
-            );
+            $this->assertArrayNotHasKey('big_jobs_coverage_warning', $GLOBALS);
+            $this->assertSame($lock_file, big_jobs_current_lock_file());
+            $this->assertTrue(big_jobs_owns_path($lock_file, $lock_name));
 
             $old_time = time() - 10;
             $this->assertTrue(touch($lock_name, $old_time, $old_time));
