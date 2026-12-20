@@ -707,12 +707,8 @@ class Page {
         set_time_limit(120);
 
         if (mb_stripos($this->text, 'CITATION_BOT_PLACEHOLDER') !== false) {
-            echo '<p>', echoable($this->text), '</p>'; // @codeCoverageIgnoreStart
             $this->text = $this->start_text;
-            if ($this->title !== "") {
-                bot_debug_log($this->title . " page failed");
-            }
-            report_error('CITATION_BOT_PLACEHOLDER found after processing');  // @codeCoverageIgnoreEnd
+            throw new RuntimeException('Citation placeholder remained after page processing.');
         }
 
         // we often just fix Journal caps, so must be case sensitive compare
