@@ -71,6 +71,18 @@ function run_write_with_retries(callable $operation, int $max_retries): bool {
 }
 
 /**
+ * Count one result per page that attempted a write, regardless of retry count.
+ * A successful write or an edit conflict breaks the streak.
+ *
+ * @param callable(): bool $operation
+ */
+function run_page_write(callable $operation, int &$consecutive_failures): bool {
+    $succeeded = run_write_with_retries($operation, MAX_TRIES);
+    $consecutive_failures = $succeeded ? 0 : $consecutive_failures + 1;
+    return $succeeded;
+}
+
+/**
  * Convert the legacy write API's two signals into the page runner's tri-state.
  *
  * A successful-but-skipped write (for example an edit conflict detected before
@@ -637,6 +649,7 @@ function edit_a_list_of_pages(
 
     $page = new Page();
     $done = 0;
+    $consecutive_write_failures = 0;
     $pages_changed = 0;   // Pages successfully processed where expand_text() returned true
     $pages_unchanged = 0; // Pages where no edit was made: no changes needed, blank, protected, redirect, etc.
     $pages_failed = 0;    // Pages skipped after an unexpected Throwable
@@ -659,6 +672,7 @@ function edit_a_list_of_pages(
                 $edit_summary_end,
                 $total,
                 $done,
+                &$consecutive_write_failures,
                 &$final_edit_overview,
                 &$pages_edit_conflict
             ): ?bool {
@@ -694,9 +708,9 @@ function edit_a_list_of_pages(
                         } else {
                             $edit_sum = $edit_summary_end . (string) $done . '/' . (string) $total . ' ';
                         }
-                        $write_succeeded = run_write_with_retries(
+                        $write_succeeded = run_page_write(
                             static fn (): bool => $page->write($api, $edit_sum),
-                            MAX_TRIES
+                            $consecutive_write_failures
                         );
                         $write_result = page_result_from_write($write_succeeded, $api->last_write_was_skipped());
                         if ($write_result === true) {
@@ -732,6 +746,9 @@ function edit_a_list_of_pages(
             }
         );
 
+        if ($consecutive_write_failures >= 5) {
+            report_error('Five consecutive page writes failed. Stopping on page ' . echoable($page_title));
+        }
         if ($page_result === true) {
             $pages_changed++;
         } elseif ($page_result === false) {
