@@ -38,4 +38,37 @@ final class LocalizedWikiNamespaceTest extends testBaseClass {
             $this->assertTrue(uopz_unset_return(WikipediaBot::class, 'query_api'));
         }
     }
+
+    public function testCategoryCycleDiscardsPartialDiscovery(): void {
+        if (!function_exists('uopz_set_return')) {
+            $this->markTestSkipped('Requires uopz');
+        }
+        foreach ([false, true] as $bounded) {
+            $calls = 0;
+            $this->assertTrue(uopz_set_return(WikipediaBot::class, 'query_api', static function () use (&$calls): string {
+                if (++$calls > 3) {
+                    throw new LogicException('Repeated cursor was sent again');
+                }
+                return json_encode([
+                    'query' => ['categorymembers' => [['title' => 'One', 'ns' => 0]]],
+                    'continue' => ['cmcontinue' => $calls === 2 ? 'B' : 'A', 'continue' => '-||'],
+                ], JSON_THROW_ON_ERROR);
+            }, true));
+            try {
+                $titles = $bounded ? WikipediaBot::category_members_bounded('Test', 10) : WikipediaBot::category_members('Test');
+                $this->assertSame([], $titles);
+                $this->assertSame(3, $calls);
+            } finally {
+                $this->assertTrue(uopz_unset_return(WikipediaBot::class, 'query_api'));
+            }
+        }
+    }
+
+    public function testLinkContinuationIncludesGenericCursor(): void {
+        $seen = [];
+        $this->assertTrue(WikipediaBot::remember_continuation($seen, 'A', 'BC'));
+        $this->assertTrue(WikipediaBot::remember_continuation($seen, 'AB', 'C'));
+        $this->assertTrue(WikipediaBot::remember_continuation($seen, 'A', 'D'));
+        $this->assertFalse(WikipediaBot::remember_continuation($seen, 'A', 'BC'));
+    }
 }

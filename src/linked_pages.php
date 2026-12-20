@@ -63,6 +63,7 @@ if (!linked_pages_may_reference_non_user_page($api->get_the_user()) && !Wikipedi
 $bulk_discovery_signaled = false;
 $pages_in_category = [];
 $seen_pages = [];
+$seen_cursors = [];
 $continue = null;
 $raw_links_scanned = 0;
 $probe_batches = 0;
@@ -73,7 +74,9 @@ do {
         $continue,
         $bulk_discovery_signaled ? 500 : (BIG_RUN_PAGE_THRESHOLD + 1)
     );
-    if ($batch === null) {
+    $next = $batch['continue'] ?? null;
+    if ($batch === null || ($next !== null &&
+        !WikipediaBot::remember_continuation($seen_cursors, $next['gplcontinue'], $next['continue']))) {
         release_big_run_lease($discovery_entry_id);
         report_warning(' Error getting page list');
         bot_html_footer();
@@ -126,7 +129,7 @@ do {
     $continue = $batch['continue'];
 } while ($continue !== null);
 
-unset($page_name, $seen_pages, $continue, $raw_links_scanned, $probe_batches);
+unset($page_name, $seen_pages, $seen_cursors, $next, $continue, $raw_links_scanned, $probe_batches);
 
 unset($_GET, $_POST, $_REQUEST); // Memory minimize
 
