@@ -219,7 +219,9 @@ not reorder FastCGI requests after they reach the web server.
 - **HTTP behavior:** admission output is buffered only until the decision.
   Deferred or lease-lost bulk work returns 503 with `Retry-After` and
   `Cache-Control: no-store`; successful work flushes the buffer before normal
-  progress streaming.
+  progress streaming. Admitted HTML page runs enable PHP's implicit flushing
+  only when no output buffer remains, and explicitly flush the initial header.
+  This does not affect JSON responses, CLI runs or CI output capture.
 - **Tuning:** defaults may be overridden with
   `CITATION_BOT_BIG_RUN_MAX_TOTAL`,
   `CITATION_BOT_BIG_RUN_MAX_DISCOVERY_PROBES`,
