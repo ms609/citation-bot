@@ -6,8 +6,8 @@ use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 
 /**
  * Edge-case tests for user_messages.php that depend on the output-mode
- * constants (CI, HTML_OUTPUT, BIG_JOB_MODE): big-job output compression, the
- * 900-character cutoff, HTML output mode, and report_inline().
+ * constants (CI, HTML_OUTPUT, BIG_JOB_MODE): full big-job progress output, the
+ * 4096-character cutoff, HTML output mode, and report_inline().
  *
  * Constants cannot be redefined once set, so every test runs in its own
  * PHPUnit-managed child process (which keeps its code coverage) and defines
@@ -57,18 +57,21 @@ final class UserMessagesIsolatedModesTest extends PHPUnit\Framework\TestCase {
 
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
-    public function testBigJobModeCollapsesBoringMessagesToADot(): void {
+    public function testBigJobModePrintsAllRoutineMessages(): void {
         $this->useMode(false, false, true);
         $calls = [
-            'report_inaction', 'report_add', 'report_forget',
-            'report_modification', 'report_action', 'report_info',
+            'report_inaction' => '  .',
+            'report_add' => '  +',
+            'report_forget' => '  -',
+            'report_modification' => '  ~',
+            'report_action' => '>',
+            'report_info' => '  >',
         ];
-        foreach ($calls as $function) {
+        foreach ($calls as $function => $symbol) {
             $output = $this->capture(static function () use ($function): void {
-                $function('SECRET-BORING-TEXT');
+                $function('routine message');
             });
-            $this->assertStringNotContainsString('SECRET-BORING-TEXT', $output, $function);
-            $this->assertStringEndsWith('.', mb_rtrim($output), $function);
+            $this->assertSame("\n " . $symbol . 'routine message', $output, $function);
         }
     }
 
@@ -92,7 +95,7 @@ final class UserMessagesIsolatedModesTest extends PHPUnit\Framework\TestCase {
         $this->useMode(false, false, true, true);
 
         $output = $this->capture(static function (): void {
-            report_warning(str_repeat('A', 1000));
+            report_warning(str_repeat('A', 4097));
         });
 
         $this->assertStringContainsString('HUGE amount of text NOT printed', $output);
@@ -106,17 +109,17 @@ final class UserMessagesIsolatedModesTest extends PHPUnit\Framework\TestCase {
 
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
-    public function testBigJobModeCutoffIsExclusiveAtNineHundredCharacters(): void {
+    public function testBigJobModeCutoffIsExclusiveAt4096Characters(): void {
         $this->useMode(false, false, true, true);
 
         $at_limit = $this->capture(static function (): void {
-            report_warning(str_repeat('B', 900));
+            report_info(str_repeat('B', 4096));
         });
-        $this->assertStringContainsString(str_repeat('B', 900), $at_limit);
+        $this->assertStringContainsString(str_repeat('B', 4096), $at_limit);
         $this->assertStringNotContainsString('HUGE amount of text', $at_limit);
 
         $over_limit = $this->capture(static function (): void {
-            report_warning(str_repeat('B', 901));
+            report_info(str_repeat('B', 4097));
         });
         $this->assertStringContainsString('HUGE amount of text NOT printed', $over_limit);
         $this->assertStringNotContainsString(str_repeat('B', 600), $over_limit);
@@ -127,15 +130,15 @@ final class UserMessagesIsolatedModesTest extends PHPUnit\Framework\TestCase {
     public function testBigJobModeCutoffCountsCharactersNotBytes(): void {
         $this->useMode(false, false, true, true);
 
-        // 900 two-byte characters are 1800 bytes but still within the limit.
+        // 4096 two-byte characters are 8192 bytes but still within the limit.
         $at_limit = $this->capture(static function (): void {
-            report_warning(str_repeat('é', 900));
+            report_warning(str_repeat('é', 4096));
         });
-        $this->assertStringContainsString(str_repeat('é', 900), $at_limit);
+        $this->assertStringContainsString(str_repeat('é', 4096), $at_limit);
         $this->assertStringNotContainsString('HUGE amount of text', $at_limit);
 
         $over_limit = $this->capture(static function (): void {
-            report_warning(str_repeat('é', 901));
+            report_warning(str_repeat('é', 4097));
         });
         $this->assertStringContainsString('HUGE amount of text NOT printed', $over_limit);
         // The log excerpt is 500 characters (not bytes) of the original text.
@@ -149,10 +152,10 @@ final class UserMessagesIsolatedModesTest extends PHPUnit\Framework\TestCase {
         $this->useMode(false, false, false, true);
 
         $output = $this->capture(static function (): void {
-            report_warning(str_repeat('C', 1000));
+            report_warning(str_repeat('C', 4097));
         });
 
-        $this->assertStringContainsString(str_repeat('C', 1000), $output);
+        $this->assertStringContainsString(str_repeat('C', 4097), $output);
         $this->assertStringNotContainsString('HUGE amount of text', $output);
         $this->assertStringNotContainsString('[LOG:', $output);
     }
@@ -220,16 +223,38 @@ final class UserMessagesIsolatedModesTest extends PHPUnit\Framework\TestCase {
 
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
-    public function testHtmlModeBigJobStillWrapsCollapsedMessageInSpan(): void {
+    public function testHtmlModeBigJobPrintsRoutineMessagesInSpans(): void {
         $this->useMode(false, true, true);
 
+        $expected = [
+            'report_inaction' => 'boring',
+            'report_add' => 'added',
+            'report_forget' => 'removed',
+            'report_modification' => 'changed',
+            'report_action' => 'subitem',
+            'report_info' => 'subsubitem',
+        ];
+        foreach ($expected as $function => $class) {
+            $output = $this->capture(static function () use ($function): void {
+                $function('routine message &amp; details');
+            });
+            $this->assertStringContainsString("<span class='" . $class . "'>", $output, $function);
+            $this->assertStringContainsString('routine message &amp; details</span>', $output, $function);
+        }
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testBigJobRoutineMessagesRemainSilentInCi(): void {
+        $this->useMode(true, true, true, true);
+
         $output = $this->capture(static function (): void {
-            report_add('SECRET-BORING-TEXT');
+            report_inaction('routine message');
+            report_add('addition');
+            report_info(str_repeat('A', 4097));
         });
 
-        $this->assertStringContainsString("<span class='added'>", $output);
-        $this->assertStringNotContainsString('SECRET-BORING-TEXT', $output);
-        $this->assertStringContainsString('.</span>', $output);
+        $this->assertSame('', $output);
     }
 
     #[RunInSeparateProcess]
