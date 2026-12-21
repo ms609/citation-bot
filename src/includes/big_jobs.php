@@ -179,12 +179,28 @@ function big_jobs_require_lease_paths(): array {
     return $lease;
 }
 
+/** @param resource $guard */
+function big_jobs_lock_guard($guard): bool {
+    $deadline = hrtime(true) + 250_000_000;
+    do {
+        $would_block = 0;
+        if (@flock($guard, LOCK_EX | LOCK_NB, $would_block)) {
+            return true;
+        }
+        if (!$would_block) {
+            return false;
+        }
+        usleep(10000);
+    } while (hrtime(true) < $deadline);
+    return false;
+}
+
 /** @param resource $lock_file */
 function big_jobs_we_died($lock_file): void {
     // Even when storage is unavailable, release the process-local handle below.
     [$path, $guard] = big_jobs_lease_paths() ?? ['', false];
     if ($guard !== false) {
-        if (@flock($guard, LOCK_EX)) {
+        if (big_jobs_lock_guard($guard)) {
             if (big_jobs_owns_path($lock_file, $path)) {
                 @unlink($path);
             }
@@ -210,7 +226,7 @@ function big_jobs_acquire_large_run(): void {
     }
 
     [$fn, $guard] = big_jobs_require_lease_paths();
-    if ($guard === false || !@flock($guard, LOCK_EX)) {
+    if ($guard === false || !big_jobs_lock_guard($guard)) {
         if ($guard !== false) {
             @fclose($guard);
         }
@@ -283,7 +299,7 @@ function big_jobs_heartbeat(?int $now = null): bool {
 
     [$lfile, $guard] = big_jobs_require_lease_paths();
     $kfile = $lfile . '_kill_job';
-    if ($guard === false || !@flock($guard, LOCK_EX)) {
+    if ($guard === false || !big_jobs_lock_guard($guard)) {
         if ($guard !== false) {
             @fclose($guard);
         }
@@ -356,18 +372,18 @@ function big_jobs_check_killed(): void {
     big_jobs_heartbeat();
 }
 
-/** Return null when the state directory cannot be validated. */
+/** Return null when storage or its guard is unavailable. */
 function big_jobs_kill(): ?bool {
     $lease = big_jobs_lease_paths();
     if ($lease === null) {
         return null;
     }
     [$lfile, $guard] = $lease;
-    if ($guard === false || !@flock($guard, LOCK_EX)) {
+    if ($guard === false || !big_jobs_lock_guard($guard)) {
         if ($guard !== false) {
             @fclose($guard);
         }
-        return false;
+        return null;
     }
 
     try {
