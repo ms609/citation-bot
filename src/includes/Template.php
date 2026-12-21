@@ -4096,70 +4096,23 @@ final class Template
                     $this->blank($closest) && $this->add_if_new($closest, mb_trim($match[1]))) {
                     $dat = '';
                 }
-            } elseif (preg_match("~(?<!\d)(\d{10})(?!\d)~", str_replace([" ", "-"], "", $dat), $match)) {
-                $the_isbn = mb_str_split($match[1]);
-                preg_match(
-                '~' .
-                $the_isbn[0] .
-                '[ -]?' .
-                $the_isbn[1] .
-                '[ -]?' .
-                $the_isbn[2] .
-                '[ -]?' .
-                $the_isbn[3] .
-                '[ -]?' .
-                $the_isbn[4] .
-                '[ -]?' .
-                $the_isbn[5] .
-                '[ -]?' .
-                $the_isbn[6] .
-                '[ -]?' .
-                $the_isbn[7] .
-                '[ -]?' .
-                $the_isbn[8] .
-                '[ -]?' .
-                $the_isbn[9] .
-                '~',
-                $dat,
-                $match
-                ); // Crazy to deal with dashes and spaces
-                $this->add_if_new('isbn', $match[0]);
-                $dat = mb_trim(str_replace($match[0], '', $dat));
-            } elseif (preg_match("~(?<!\d)(\d{13})(?!\d)~", str_replace([" ", "-"], "", $dat), $match)) {
-                $the_isbn = mb_str_split($match[1]);
-                preg_match(
-                '~' .
-                $the_isbn[0] .
-                '[ -]?' .
-                $the_isbn[1] .
-                '[ -]?' .
-                $the_isbn[2] .
-                '[ -]?' .
-                $the_isbn[3] .
-                '[ -]?' .
-                $the_isbn[4] .
-                '[ -]?' .
-                $the_isbn[5] .
-                '[ -]?' .
-                $the_isbn[6] .
-                '[ -]?' .
-                $the_isbn[7] .
-                '[ -]?' .
-                $the_isbn[8] .
-                '[ -]?' .
-                $the_isbn[9] .
-                '[ -]?' .
-                $the_isbn[10] .
-                '[ -]?' .
-                $the_isbn[11] .
-                '[ -]?' .
-                $the_isbn[12] .
-                '~',
-                $dat,
-                $match
-                ); // Crazy to deal with dashes and spaces
-                $this->add_if_new('isbn', $match[0]);
-                $dat = mb_trim(str_replace($match[0], '', $dat));
+            } elseif (preg_match_all('~[0-9][0-9 -]*+~', $dat, $runs, PREG_OFFSET_CAPTURE)) {
+                // Keep the original span. Separators can include both a dash and a space.
+                foreach ($runs[0] as [$run, $offset]) {
+                    $original = mb_rtrim($run, ' -');
+                    $digits = str_replace([' ', '-'], '', $original);
+                    if (!in_array(mb_strlen($digits), [10, 13], true) || !isbn_valid($digits)) {
+                        continue;
+                    }
+                    $existing = str_replace([' ', '-'], '', $this->get('isbn'));
+                    if ($existing === $digits || $this->add_if_new('isbn', $digits)) {
+                        $dat = mb_trim(
+                            mb_substr($dat, 0, $offset, '8bit') .
+                            mb_substr($dat, $offset + mb_strlen($original, '8bit'), null, '8bit')
+                        );
+                    }
+                    break;
+                }
             }
             if (preg_match("~^access date[ :]+(.+)$~i", $dat, $match)) {
                 if ($this->add_if_new('access-date', $match[1])) {
