@@ -24,8 +24,8 @@ if (PHP_SAPI !== 'cli') {
 /*
  * gitpull.php holds an exclusive advisory lock while the working tree is being
  * replaced. Probe it with a non-blocking shared lock instead of treating the
- * lock pathname's existence as state: the file is intentionally permanent, so
- * a killed deploy process cannot leave the site disabled by a stale sentinel.
+ * permanent lock pathname as state. A nonempty file indicates an
+ * interrupted reset and requires a successful redeployment before serving.
  *
  * This check is deliberately self-contained and before mutable application
  * includes. Keep the shared handle alive for the request, including any
@@ -57,7 +57,9 @@ if (!is_link($git_pull_lock) && !is_dir($git_pull_lock)) {
 
         if ($safe_lock) {
             @chmod($git_pull_lock, 0600);
-            if (@flock($git_pull_lock_handle, LOCK_SH | LOCK_NB)) {
+            if (@flock($git_pull_lock_handle, LOCK_SH | LOCK_NB) &&
+                @fread($git_pull_lock_handle, 5) === ''
+            ) {
                 $git_pull_in_progress = false;
                 $GLOBALS['citation_bot_deployment_read_lock'] = $git_pull_lock_handle;
             }

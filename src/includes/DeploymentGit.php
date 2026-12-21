@@ -20,6 +20,7 @@ function gitpull_process_environment(): array {
         'LC_ALL' => 'en_US.UTF-8',
         'LANG' => 'en_US.UTF-8',
         'TMPDIR' => '/tmp',
+        'GIT_TERMINAL_PROMPT' => '0',
     ];
     return $environment;
 }
@@ -32,14 +33,27 @@ function gitpull_process_environment(): array {
  * @return array{output: string, status: int}
  */
 function gitpull_run_git(array $arguments, string $repository): array {
+    return gitpull_run_git_with_timeout($arguments, $repository, 120);
+}
+
+/**
+ * GNU timeout supervises the whole process group, including Git transport helpers.
+ * @param array<int, string> $arguments
+ * @return array{output: string, status: int}
+ */
+function gitpull_run_git_with_timeout(array $arguments, string $repository, int $seconds): array {
+    if ($seconds < 1 || $seconds > 120 || !is_executable('/usr/bin/timeout')) {
+        return ['output' => 'Git command deadline unavailable.', 'status' => 1];
+    }
     $command = ['/usr/bin/git', '-C', $repository, ...$arguments];
+    $command = ['/usr/bin/timeout', '--signal=KILL', (string) $seconds, ...$command];
     $output_pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
     if ($output_pair === false) {
         return ['output' => 'Unable to create Git command output stream.', 'status' => 1];
     }
     [$output_stream, $child_output] = $output_pair;
-    // A quiet fetch should keep running through PHP's default socket timeout.
-    stream_set_timeout($output_stream, -1);
+    // A descendant may retain the output socket after Git itself exits.
+    $deadline = hrtime(true) + ($seconds + 1) * 1000000000;
     $pipes = [];
 
     /** @psalm-suppress ForbiddenCode */
@@ -69,8 +83,13 @@ function gitpull_run_git(array $arguments, string $repository): array {
         // Keep draining after the cap so Git can finish without blocking on
         // a full pipe. Only the retained prefix is allocated as one string.
         while (!feof($output_stream)) {
+            $remaining_us = (int) ceil(($deadline - hrtime(true)) / 1000);
+            if ($remaining_us <= 0 || !stream_set_timeout($output_stream, intdiv($remaining_us, 1000000), $remaining_us % 1000000)) {
+                $read_failed = true;
+                break;
+            }
             $chunk = fread($output_stream, 8192);
-            if ($chunk === false) {
+            if ($chunk === false || ($chunk === '' && !feof($output_stream)) || hrtime(true) >= $deadline) {
                 $read_failed = true;
                 break;
             }
@@ -95,7 +114,11 @@ function gitpull_run_git(array $arguments, string $repository): array {
     if ($truncated) {
         $output .= "\n[Git output truncated]\n";
     }
+    if ($status === 9 || $status === 137) {
+        $output .= "\n[Git command killed or timed out]\n";
+    }
     if ($read_failed) {
+        $status = 1;
         $output .= "\n[Unable to read all Git output]\n";
     }
 
@@ -103,4 +126,22 @@ function gitpull_run_git(array $arguments, string $repository): array {
         'output' => $output,
         'status' => $status,
     ];
+}
+
+/**
+ * An interrupted reset may leave a mixed tree. Keep ordinary requests out
+ * until a successful deployment clears the mark under the exclusive lock.
+ *
+ * @param resource $lock
+ * @return array{output: string, status: int}
+ */
+function gitpull_reset_under_lock($lock, string $repository): array {
+    if (!rewind($lock) || fwrite($lock, 'reset') !== 5 || !fflush($lock)) {
+        return ['status' => 1, 'output' => 'Cannot record reset state.'];
+    }
+    $reset = gitpull_run_git(['reset', '--hard', 'origin/master'], $repository);
+    if ($reset['status'] === 0 && !ftruncate($lock, 0)) {
+        return ['status' => 1, 'output' => 'Cannot clear reset state.'];
+    }
+    return $reset;
 }
