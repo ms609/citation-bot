@@ -16,6 +16,7 @@ require_once __DIR__ . '/request_security.php'; // @codeCoverageIgnore
 require_once __DIR__ . '/WikiUnicode.php';
 
 final class WikipediaBot {
+    private const int MAX_DISCOVERY_BATCHES = 4096;
     private Consumer $bot_consumer;
     private Token $bot_token;
     private Consumer $user_consumer;
@@ -492,6 +493,11 @@ final class WikipediaBot {
      * @param array<string, true> &$seen
      */
     public static function remember_continuation(array &$seen, string $cursor, string $generic): bool {
+        // The first batch needs no cursor. Even distinct cursors can keep
+        // returning empty or entirely filtered batches indefinitely.
+        if (count($seen) >= self::MAX_DISCOVERY_BATCHES - 1) {
+            return false;
+        }
         $key = mb_strlen($cursor, '8bit') . ':' . $cursor . $generic;
         if (isset($seen[$key])) {
             return false;
@@ -683,7 +689,7 @@ final class WikipediaBot {
             }
             $generic_continue = is_string($generic_continue) ? $generic_continue : '';
             if (!self::remember_continuation($seen_cursors, $continue, $generic_continue)) {
-                report_warning('Repeated category continuation token. Cancelling discovery.');
+                report_warning('Repeated category continuation token or batch limit reached. Cancelling discovery.');
                 return [];
             }
             $vars['cmcontinue'] = $continue;
@@ -788,7 +794,7 @@ final class WikipediaBot {
             }
             $generic_continue = is_string($generic_continue) ? $generic_continue : '';
             if (!self::remember_continuation($seen_cursors, $continue, $generic_continue)) {
-                report_warning('Repeated category continuation token. Cancelling discovery.');
+                report_warning('Repeated category continuation token or batch limit reached. Cancelling discovery.');
                 return [];
             }
             $vars['cmcontinue'] = $continue;
