@@ -16,6 +16,7 @@ final class EmptyArgumentWorkTest extends PHPUnit\Framework\TestCase {
             $this->markTestSkipped('Requires uopz to count edit-distance calculations');
         }
         $calls = 0;
+        /** @psalm-suppress UnusedFunctionCall */
         uopz_set_hook('levenshtein', static function (string $left) use (&$calls): void {
             if ($left === '') {
                 ++$calls;
@@ -27,6 +28,7 @@ final class EmptyArgumentWorkTest extends PHPUnit\Framework\TestCase {
             $template->prepare();
             $this->assertSame(0, $calls);
         } finally {
+            /** @psalm-suppress UnusedFunctionCall */
             uopz_unset_hook('levenshtein');
         }
     }
