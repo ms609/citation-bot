@@ -112,7 +112,7 @@ function throttle_archive(): void {
     $now = microtime(true);
     $delay = archive_throttle_delay($now, $last);
     if ($delay > 0) {
-        usleep($delay);
+        GadgetDeadline::pauseMicros($delay);
     }
     $last = microtime(true);
 }

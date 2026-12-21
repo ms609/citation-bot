@@ -2103,7 +2103,7 @@ function query_crossref(string $doi): ?SimpleXMLElement {
     for ($i = 0; $i < 2; $i++) {
         $raw_xml = bot_curl_exec($ch);
         if (!$raw_xml) {
-            sleep(1);
+            GadgetDeadline::pause(1);
             continue;
             // Keep trying...
         }
@@ -2134,7 +2134,7 @@ function query_crossref(string $doi): ?SimpleXMLElement {
                 return null;
             }
         } else {
-            sleep(1);
+            GadgetDeadline::pause(1);
             // Keep trying...
         }
     }
@@ -2655,7 +2655,7 @@ function query_crossref_newapi(string $doi): ?object {
         return null;
     }
     if ($http_code === 429 || ($http_code >= 500 && $http_code < 600)) {
-        sleep(2);
+        GadgetDeadline::pause(2);
         return new stdClass();
     }
     if ($http_code !== 0 && $http_code !== 200) {
@@ -2666,7 +2666,7 @@ function query_crossref_newapi(string $doi): ?object {
     }
     $result = parse_crossref_newapi_response($json);
     if ($result === null) {
-        sleep(2);
+        GadgetDeadline::pause(2);
         return $http_code === 0 && $json === '' ? new stdClass() : null;
     }
     unset($json);

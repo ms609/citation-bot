@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/GadgetDeadline.php';
+
 const BOT_CURL_DEFAULT_MAX_RESPONSE_BYTES = 134217728; // 128 MiB
 const BOT_CURL_ALLOWED_PROTOCOLS_USE = CURLPROTO_HTTP | CURLPROTO_HTTPS;
 // Redirects stay on HTTP(S). Historical DOI/HDL FTP Location headers are
@@ -143,6 +145,12 @@ function bot_curl_response_limits(): WeakMap {
         $limits = new WeakMap();
     }
     return $limits;
+}
+
+/** @return WeakMap<CurlHandle, int> */
+function bot_curl_transfer_timeouts(): WeakMap {
+    static $timeouts = null;
+    return $timeouts ??= new WeakMap();
 }
 
 function bot_curl_get_max_response_bytes(CurlHandle $ch): int {
@@ -311,6 +319,9 @@ function bot_curl_apply_security_options(CurlHandle $ch): void {
 }
 
 function curl_limit_page_size(CurlHandle $_ch, int $_DE = 0, int $down = 0, int $_UE = 0, int $_Up = 0): int {
+    if (GadgetDeadline::expired()) {
+        return 1;
+    }
     $max_bytes = bot_curl_get_max_response_bytes($_ch);
     // The second progress value is bytes downloaded; the first is the
     // server-advertised total, which may be unknown or inaccurate.
@@ -380,6 +391,10 @@ function bot_curl_init(float $time, array $ops, int $max_bytes): CurlHandle {
         throw new InvalidArgumentException('Maximum cURL response size is too large.');
     }
     bot_curl_response_limits()[$ch] = $max_bytes;
+    $default_ms = 1000 * (int) ceil(BOT_HTTP_TIMEOUT * $time);
+    bot_curl_transfer_timeouts()[$ch] = (int) ($ops[CURLOPT_TIMEOUT_MS] ?? (
+        isset($ops[CURLOPT_TIMEOUT]) ? 1000 * (int) $ops[CURLOPT_TIMEOUT] : $default_ms
+    ));
     return $ch;
 }
 
@@ -520,7 +535,14 @@ function bot_curl_exec_withFalse(CurlHandle $ch): string|bool {
     // Re-assert either the strict or explicitly marked legacy policy.
     bot_curl_apply_security_options($ch);
 
+    // Recompute at execution time because many API clients reuse a handle.
+    $configured_ms = bot_curl_transfer_timeouts()[$ch] ?? 0;
+    $bounded_ms = GadgetDeadline::timeoutMs($configured_ms);
+    if ($bounded_ms !== $configured_ms && !curl_setopt($ch, CURLOPT_TIMEOUT_MS, $bounded_ms)) {
+        throw new RuntimeException('Cannot apply gadget transfer deadline');
+    }
     $result = @curl_exec($ch);  // phpcs:ignore
+    GadgetDeadline::check();
     $size_context = bot_curl_size_limit_log_context()[$ch];
     if ($size_context['oversize'] !== null && !str_contains((string) $size_context['caller'], 'get_headers_array')) {
         // The effective URL is reliable after the transfer (also after a

@@ -251,7 +251,7 @@ class Page {
      */
     public function expand_templates_from_identifier(string $identifier, array &$templates): void { // Pointer to save memory
         $ids = [];
-        set_time_limit(120);
+        GadgetDeadline::checkpoint();
         switch ($identifier) {
             case 'pmid':
             case 'pmc':
@@ -393,7 +393,7 @@ class Page {
     }
 
     public function expand_text(): bool {
-        set_time_limit(120);
+        GadgetDeadline::checkpoint();
         $this->page_error = false;
         $this->cs2_mode = false;
         $this->explicit_citation_mode = '';
@@ -420,7 +420,7 @@ class Page {
         $syntaxhighlights = $this->extract_object('SyntaxHighlight');
         /** @var array<SourceCode> $sourcecode */
         $sourcecode = $this->extract_object('SourceCode');
-        set_time_limit(120);
+        GadgetDeadline::checkpoint();
         [$allow_bots, $cs1_optout] = $this->bot_directives();
         if (!$allow_bots) {
             report_warning("Page marked with {{nobots}} template.    Skipping.");
@@ -432,14 +432,14 @@ class Page {
             $this->convert_bare_references();
         }
         // TEMPLATES
-        set_time_limit(120);
+        GadgetDeadline::checkpoint();
         /** @var array<TripleBracket> $triplebrack */
         $triplebrack = $this->extract_object('TripleBracket');
         /** @var array<SingleBracket> $singlebrack */
         $singlebrack = $this->extract_object('SingleBracket');
         /** @var array<Template> $all_templates */
         $all_templates = $this->extract_object('Template');
-        set_time_limit(120);
+        GadgetDeadline::checkpoint();
         if ($this->page_error) {
             $this->text = $this->start_text;
             if ($this->title !== "") {
@@ -471,7 +471,7 @@ class Page {
         }
         report_phase('Remedial work to prepare citations');
         foreach ($all_templates as $this_template) {
-            set_time_limit(120);
+            GadgetDeadline::checkpoint();
             $this_template->prepare_rxiv();
             if (in_array($this_template->wikiname(), TEMPLATES_WE_PROCESS, true)) {
                 $our_templates[] = $this_template;
@@ -543,7 +543,7 @@ class Page {
         }
         // BATCH API CALLS
         report_phase('Consult APIs to expand templates');
-        set_time_limit(120);
+        GadgetDeadline::checkpoint();
         $this->expand_templates_from_identifier('doi', $our_templates);    // Do DOIs first!  Try again later for added DOIs
         $this->expand_templates_from_identifier('doi', $our_templates_slight);
         foreach ($our_templates_slight as $this_template) { // Is is really a journal, after expanding DOI
@@ -579,7 +579,7 @@ class Page {
 
         report_phase('Expand individual templates by API calls');
         foreach ($our_templates as $this_template) {
-            set_time_limit(120);
+            GadgetDeadline::checkpoint();
             expand_by_google_books($this_template);
             get_doi_from_crossref($this_template);
             get_doi_from_semanticscholar($this_template);
@@ -597,7 +597,7 @@ class Page {
             get_open_access_url($this_template);
         }
         $this->expand_templates_from_identifier('doi', $our_templates);
-        set_time_limit(120);
+        GadgetDeadline::checkpoint();
         drop_urls_that_match_dois($our_templates);
         drop_urls_that_match_dois($our_templates_conferences);
 
@@ -650,7 +650,7 @@ class Page {
             // Record any modifications that have been made:
             $this->merge_template_modifications($this_template->modifications());
         }
-        set_time_limit(120);
+        GadgetDeadline::checkpoint();
 
         // Record modifications from all templates (including those not in our_templates or our_templates_slight)
         foreach ($all_templates as $this_template) {
@@ -682,7 +682,7 @@ class Page {
             $this->odnb_sub_removed = true;
         }
 
-        set_time_limit(120);
+        GadgetDeadline::checkpoint();
         $this->replace_object($singlebrack);
         unset($singlebrack);
         $this->replace_object($triplebrack);
@@ -704,7 +704,7 @@ class Page {
         $this->replace_object($comments);
         unset($comments);
         $this->work_budget?->scan($this->text);
-        set_time_limit(120);
+        GadgetDeadline::checkpoint();
 
         if (mb_stripos($this->text, 'CITATION_BOT_PLACEHOLDER') !== false) {
             $this->text = $this->start_text;
@@ -946,7 +946,7 @@ class Page {
         if (CI) {
             return false;
         }
-        sleep(9);    // could be database being locked
+        GadgetDeadline::pause(9);    // could be database being locked
         report_info("Trying to write again after waiting");
         $return = $api->write_page($this->title, $this->text,
                     $this->edit_summary($edit_summary_end),
@@ -954,7 +954,7 @@ class Page {
         if ($return) {
             return true;
         }
-        sleep(9);
+        GadgetDeadline::pause(9);
         return false;
         // @codeCoverageIgnoreEnd
     }
@@ -1076,7 +1076,7 @@ class Page {
 
     /** @param array<WikiThings|Template> &$objects */
     private function replace_object(array &$objects): void {  // Pointer to save memory
-        set_time_limit(120);
+        GadgetDeadline::checkpoint();
         if ($objects) {
             $i = count($objects);
             $reverse = array_reverse($objects);

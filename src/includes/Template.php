@@ -150,7 +150,7 @@ final class Template
     }
 
     public function parse_text(string $text): void {
-        set_time_limit(120);
+        GadgetDeadline::checkpoint();
         /** @psalm-suppress RedundantPropertyInitializationCheck */
         if (isset($this->rawtext)) {
             report_error("Template already initialized"); // @codeCoverageIgnore
@@ -351,7 +351,7 @@ final class Template
     }
 
     public function prepare_rxiv(): void {
-        set_time_limit(120);
+        GadgetDeadline::checkpoint();
         if (in_array($this->wikiname(), ["cite biorxiv", "cite medrxiv"], true)) {
             $preprint_param = ($this->wikiname() === 'cite biorxiv') ? 'biorxiv' : 'medrxiv';
             $preprint_doi = $this->get($preprint_param);
@@ -687,7 +687,7 @@ final class Template
     }
 
     public function prepare(): void {
-        set_time_limit(120);
+        GadgetDeadline::checkpoint();
         foreach ($this->param as $key => $parameter) {
             if (($parameter->param === 'id' ||
                     ($parameter->param === 'work' && in_array($this->wikiname(), ['cite journal', 'cite magazine', 'citation'], true))) &&
@@ -3737,7 +3737,7 @@ final class Template
     }
 
     private function get_doi_from_text(): void {
-        set_time_limit(120);
+        GadgetDeadline::checkpoint();
         if ($this->blank('doi') && preg_match('~10(?:\.|%2e)[0-9]{4,9}(?:/|%2f)[^&\s|{}]+~iu', $this->parsed_text(), $match)) {
             if (mb_stripos($this->rawtext, 'oxforddnb.com') !== false) {
                 return;
@@ -4214,7 +4214,7 @@ final class Template
     }
 
     private function id_to_param(): void {
-        set_time_limit(120);
+        GadgetDeadline::checkpoint();
         $id = $this->get('id');
         if (mb_trim($id)) {
             report_action("Trying to convert ID parameter to parameterized identifiers.");
@@ -4522,7 +4522,7 @@ final class Template
     private function correct_param_spelling(): void {
         // check each parameter name against the list of accepted names (loaded in expand.php).
         // It will correct any that appear to be mistyped.
-        set_time_limit(120);
+        GadgetDeadline::checkpoint();
         if (empty($this->param)) {
             return;
         }
@@ -5391,7 +5391,7 @@ final class Template
     }
 
     public function tidy_parameter(string $param): void {
-        set_time_limit(120);
+        GadgetDeadline::checkpoint();
         // Note: Parameters are treated in alphabetical order, except where one
         // case necessarily continues from the previous (without a return).
 
@@ -8289,7 +8289,7 @@ final class Template
     }
 
     public function final_tidy(): void {
-        set_time_limit(120);
+        GadgetDeadline::checkpoint();
         // Direct callers never reach Page, so settle any pending rebuild here
         $this->finalize_cookie_absent_citation();
         // Run before should_be_processed() guard: cite IUCN is not in TEMPLATES_WE_PROCESS
@@ -9012,7 +9012,7 @@ final class Template
     }
 
     public function verify_doi(): bool {
-        set_time_limit(120);
+        GadgetDeadline::checkpoint();
         static $last_doi = '';
         $doi = $this->get_without_comments_and_placeholders('doi');
         if (!$doi) {

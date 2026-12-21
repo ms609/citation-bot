@@ -141,7 +141,7 @@ function get_semanticscholar_license(string $s2cid): ?bool {
         return null; // @codeCoverageIgnore
     }
     if (mb_stripos($response, 'Too Many Requests', 0, '8bit') !== false) {
-        sleep(1);
+        GadgetDeadline::pause(1);
         return null; // @codeCoverageIgnore
     }
     if (mb_stripos($response, 'Paper not found', 0, '8bit') !== false) {

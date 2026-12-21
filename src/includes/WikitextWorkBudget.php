@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/GadgetDeadline.php';
+
 // @codeCoverageIgnoreStart
 require_once __DIR__ . '/WikiThings.php';
 // @codeCoverageIgnoreEnd
@@ -79,6 +81,7 @@ final class WikitextWorkBudget {
     }
 
     public function scan(string $text): void {
+        GadgetDeadline::check();
         $bytes = mb_strlen($text, '8bit');
         $this->scan_bytes += $bytes;
         if ($bytes > self::MAX_TEXT_BYTES || $this->scan_bytes > self::MAX_SCAN_BYTES) {

@@ -188,9 +188,9 @@ function is_doi_active(string $doi): ?bool {
     $body = mb_substr($return, $header_length, null, '8bit'); // Byte count, not characters
     $response_code = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
     if ($header === "" || ($response_code === 503) || ($response_code === 429)) {
-        sleep(4);                                                             // @codeCoverageIgnoreStart
+        GadgetDeadline::pause(4);                                                             // @codeCoverageIgnoreStart
         if ($response_code === 429) {
-            sleep(4);  // WE are getting blocked
+            GadgetDeadline::pause(4);  // WE are getting blocked
         }
         $return = bot_curl_exec($ch);
         $response_code = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
@@ -199,7 +199,7 @@ function is_doi_active(string $doi): ?bool {
         $body = mb_substr($return, $header_length, null, '8bit'); // Byte count, not characters
     }                                                                       // @codeCoverageIgnoreEnd
     if ($response_code === 429) {  // WE are still getting blocked
-        sleep(run_type_mods(10, 2, 2, 1, 2));   // @codeCoverageIgnore
+        GadgetDeadline::pause(run_type_mods(10, 2, 2, 1, 2));   // @codeCoverageIgnore
     }
     if ($header === "" || ($response_code === 503) || ($response_code === 429)) {
         return null;  // @codeCoverageIgnore
@@ -239,7 +239,7 @@ function throttle_dx(): void {
     $now = microtime(true);
     $delay = dx_throttle_delay($now, $last);
     if ($delay > 0) {
-        usleep($delay);
+        GadgetDeadline::pauseMicros($delay);
     }
     $last = microtime(true);
 }
@@ -573,7 +573,7 @@ function bad_10_1093_doi(string $url): bool {
 function is_hdl_works(string $hdl): string|null|false {
     $hdl = mb_trim($hdl);
     $deadline = doi_resolution_deadline(true);
-    usleep(100000);
+    GadgetDeadline::pauseMicros(100000);
     $url = "https://hdl.handle.net/" . $hdl;
     $headers_test = get_headers_array($url, $deadline);
     if ($headers_test === false) {
@@ -1084,7 +1084,7 @@ function get_headers_array(string $url, ?float $deadline = null): false|array {
         if (doi_resolution_remaining_ms($deadline) <= 5000) {
             return false;
         }
-        sleep(5);
+        GadgetDeadline::pause(5);
     }
     $last_url = $url;
 
