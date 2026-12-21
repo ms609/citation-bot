@@ -471,31 +471,49 @@ function clean_and_expand_up_oxford_stuff(Template $template, string $param): vo
     }
 
     while (preg_match('~^(https?://www\.oxforddnb\.com/.+)(?:\?print|\?p=email|\;jsession|\?result=|\?rskey|\#|/version/\d+|\?backToResults)~', $template->get($param), $matches)) {
-        $template->set($param, $matches[1]);
+        if (!$template->set($param, $matches[1])) {
+            break;
+        }
     }
     while (preg_match('~^(https?://www\.anb\.org/.+)(?:\?print|\?p=email|\;jsession|\?result=|\?rskey|\#|/version/\d+|\?backToResults)~', $template->get($param), $matches)) {
-        $template->set($param, $matches[1]);
+        if (!$template->set($param, $matches[1])) {
+            break;
+        }
     }
     while (preg_match('~^(https?://www\.oxfordartonline\.com/.+)(?:\?print|\?p=email|\;jsession|\?result=|\?rskey|\#|/version/\d+|\?backToResults)~', $template->get($param), $matches)) {
-        $template->set($param, $matches[1]);
+        if (!$template->set($param, $matches[1])) {
+            break;
+        }
     }
     while (preg_match('~^(https?://www\.ukwhoswho\.com/.+)(?:\?print|\?p=email|\;jsession|\?result=|\?rskey|\#|/version/\d+|\?backToResults)~', $template->get($param), $matches)) {
-        $template->set($param, $matches[1]);
+        if (!$template->set($param, $matches[1])) {
+            break;
+        }
     }
     while (preg_match('~^(https?://www\.oxfordmusiconline\.com/.+)(?:\?print|\?p=email|\;jsession|\?result=|\?rskey|\#|/version/\d+|\?backToResults)~', $template->get($param), $matches)) {
-        $template->set($param, $matches[1]);
+        if (!$template->set($param, $matches[1])) {
+            break;
+        }
     }
     while (preg_match('~^(https?://oxfordre\.com/.+)(?:\?print|\?p=email|\;jsession|\?result=|\?rskey|\#|/version/\d+|\?backToResults)~', $template->get($param), $matches)) {
-        $template->set($param, $matches[1]);
+        if (!$template->set($param, $matches[1])) {
+            break;
+        }
     }
     while (preg_match('~^(https?://oxfordaasc\.com/.+)(?:\?print|\?p=email|\;jsession|\?result=|\?rskey|\#|/version/\d+|\?backToResults)~', $template->get($param), $matches)) {
-        $template->set($param, $matches[1]);
+        if (!$template->set($param, $matches[1])) {
+            break;
+        }
     }
     while (preg_match('~^(https?://oxford\.universitypressscholarship\.com/.+)(?:\?print|\?p=email|\;jsession|\?result=|\?rskey|\#|/version/\d+|\?backToResults)~', $template->get($param), $matches)) {
-        $template->set($param, $matches[1]);
+        if (!$template->set($param, $matches[1])) {
+            break;
+        }
     }
     while (preg_match('~^(https?://oxfordreference\.com/.+)(?:\?print|\?p=email|\;jsession|\?result=|\?rskey|\#|/version/\d+|\?backToResults)~', $template->get($param), $matches)) {
-        $template->set($param, $matches[1]);
+        if (!$template->set($param, $matches[1])) {
+            break;
+        }
     }
     if (preg_match('~^https?://www\.oxforddnb\.com/view/10\.1093/(?:ref:|)odnb/9780198614128\.001\.0001/odnb\-9780198614128\-e\-(\d+)$~', $template->get($param), $matches)) {
         $new_doi = '10.1093/ref:odnb/' . $matches[1];

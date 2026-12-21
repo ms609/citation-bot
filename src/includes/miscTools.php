@@ -905,7 +905,9 @@ function handleConferencePretendingToBeAJournal(Template $template, string $rawt
 function clean_cite_odnb(Template $template): void {
     if ($template->has('url')) {
         while (preg_match('~^(https?://www\.oxforddnb\.com/.+)(?:\;jsession|\?rskey|\#)~', $template->get('url'), $matches)) {
-            $template->set('url', $matches[1]);
+            if (!$template->set('url', $matches[1])) {
+                break;
+            }
         }
     }
     if ($template->has('doi')) {
