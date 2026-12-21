@@ -150,7 +150,10 @@ function bot_curl_response_limits(): WeakMap {
 /** @return WeakMap<CurlHandle, int> */
 function bot_curl_transfer_timeouts(): WeakMap {
     static $timeouts = null;
-    return $timeouts ??= new WeakMap();
+    if ($timeouts === null) {
+        $timeouts = new WeakMap();
+    }
+    return $timeouts;
 }
 
 function bot_curl_get_max_response_bytes(CurlHandle $ch): int {

@@ -176,7 +176,9 @@ final class GadgetApiTest extends testBaseClass {
         if (!function_exists('uopz_set_return')) {
             $this->markTestSkipped('Requires uopz for offline gadget expansion');
         }
+        /** @psalm-suppress UnusedFunctionCall */
         uopz_set_return('request_rate_limit_consume_layered', null);
+        /** @psalm-suppress UnusedFunctionCall */
         uopz_set_return(Page::class, 'expand_text', static function (): bool {
             echo 'incomplete expansion';
             GadgetDeadline::begin((int) hrtime(true) - 116_000_000_000);
@@ -191,7 +193,9 @@ final class GadgetApiTest extends testBaseClass {
             $this->assertSame(['error' => 'expansion_timeout'], json_decode($response['body'], true, 512, JSON_THROW_ON_ERROR));
             $this->assertFalse(GadgetDeadline::expired());
         } finally {
+            /** @psalm-suppress UnusedFunctionCall */
             uopz_unset_return(Page::class, 'expand_text');
+            /** @psalm-suppress UnusedFunctionCall */
             uopz_unset_return('request_rate_limit_consume_layered');
         }
     }

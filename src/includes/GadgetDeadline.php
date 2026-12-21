@@ -62,7 +62,10 @@ final class GadgetDeadline {
         return $configured > 0 ? min($configured, $left) : $left;
     }
 
-    /** Cache only a compact volume ID or a miss, never the full response.
+    /**
+     * Cache only a compact volume ID or a miss, never the full response.
+     *
+     * @param string $isbn
      * @param Closure():string $lookup
      */
     public static function bookId(string $isbn, Closure $lookup): string {
@@ -70,6 +73,8 @@ final class GadgetDeadline {
         if (self::$end === null) {
             return $lookup();
         }
-        return self::$book_ids['isbn:' . $isbn] ??= $lookup();
+        $key = 'isbn:' . $isbn;
+        self::$book_ids[$key] ??= $lookup();
+        return self::$book_ids[$key];
     }
 }

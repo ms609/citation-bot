@@ -40,11 +40,13 @@ final class GadgetDeadlineTest extends PHPUnit\Framework\TestCase {
         new TestPage();
         $ch = bot_curl_init(1.0, [], 1024);
         $limits = [];
+        /** @psalm-suppress UnusedFunctionCall */
         uopz_set_hook('curl_setopt', static function (CurlHandle $handle, int $option, mixed $value) use (&$limits): void {
             if ($option === CURLOPT_TIMEOUT_MS) {
                 $limits[] = $value;
             }
         });
+        /** @psalm-suppress UnusedFunctionCall */
         uopz_set_return('curl_exec', false);
         try {
             GadgetDeadline::begin((int) hrtime(true) - 105_000_000_000);
@@ -56,7 +58,9 @@ final class GadgetDeadlineTest extends PHPUnit\Framework\TestCase {
             $this->assertLessThanOrEqual(5000, $limits[1]);
             $this->assertLessThan($limits[0], $limits[1]);
         } finally {
+            /** @psalm-suppress UnusedFunctionCall */
             uopz_unset_return('curl_exec');
+            /** @psalm-suppress UnusedFunctionCall */
             uopz_unset_hook('curl_setopt');
         }
     }
