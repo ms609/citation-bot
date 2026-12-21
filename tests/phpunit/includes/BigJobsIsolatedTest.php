@@ -53,7 +53,7 @@ final class BigJobsIsolatedTest extends PHPUnit\Framework\TestCase {
             $this->assertFalse(big_jobs_heartbeat());
             clearstatcache(true, $lease);
             $this->assertSame($mtime, filemtime($lease), 'A failed heartbeat must not refresh the lease');
-            $this->assertFalse(big_jobs_kill(), 'A kill request cannot be recorded without the guard');
+            $this->assertNull(big_jobs_kill(), 'A kill request cannot be recorded without the guard');
         } finally {
             unlink($guard);
         }

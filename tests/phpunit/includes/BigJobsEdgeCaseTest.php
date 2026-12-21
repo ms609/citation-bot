@@ -479,7 +479,7 @@ final class BigJobsEdgeCaseTest extends PHPUnit\Framework\TestCase {
         $this->cleanup_paths[] = $target;
         $this->assertTrue(symlink($target, big_jobs_guard_name()));
         $this->openLease();
-        $this->assertFalse(big_jobs_kill());
+        $this->assertNull(big_jobs_kill());
         $this->assertFileDoesNotExist(big_jobs_name() . '_kill_job');
     }
 
@@ -487,7 +487,7 @@ final class BigJobsEdgeCaseTest extends PHPUnit\Framework\TestCase {
         $this->requireUopz();
         $this->openLease();
         $this->withStub('flock', false, function (): void {
-            $this->assertFalse(big_jobs_kill());
+            $this->assertNull(big_jobs_kill());
         });
         $this->assertFileDoesNotExist(big_jobs_name() . '_kill_job');
     }
@@ -1297,7 +1297,7 @@ PHP
         hard_touch($paths['lock']);
         $this->assertTrue(symlink($this->danglingTarget(), $paths['guard']));
 
-        $this->assertFalse(big_jobs_kill());
+        $this->assertNull(big_jobs_kill());
         $this->assertFileDoesNotExist($paths['kill']);
     }
 
