@@ -34,6 +34,7 @@ final class DeploymentTimeoutTest extends PHPUnit\Framework\TestCase {
         }
         try {
             foreach ([9 => 'reset', 0 => ''] as $status => $expected) {
+                /** @psalm-suppress UnusedFunctionCall */
                 uopz_set_return('gitpull_run_git', ['status' => $status, 'output' => '']);
                 try {
                     $result = gitpull_reset_under_lock($lock, '/nonexistent/citation-bot-test');
@@ -41,6 +42,7 @@ final class DeploymentTimeoutTest extends PHPUnit\Framework\TestCase {
                     rewind($lock);
                     $this->assertSame($expected, fread($lock, 5));
                 } finally {
+                    /** @psalm-suppress UnusedFunctionCall */
                     uopz_unset_return('gitpull_run_git');
                 }
             }
