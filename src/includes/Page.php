@@ -454,7 +454,7 @@ class Page {
         foreach ($all_templates as $this_template) {
             $this_template->set_page_citation_mode($this->explicit_citation_mode);
             if ($this_template->wikiname() === 'void') {
-                $this_template->block_modifications();
+                $this_template->block_modifications($this->work_budget);
             }
         }
         /** @var array<Template> $our_templates */
