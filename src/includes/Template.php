@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 // @codeCoverageIgnoreStart
 require_once __DIR__ . '/Parameter.php';
+require_once __DIR__ . '/WikitextWorkBudget.php';
 require_once __DIR__ . '/TextTools.php';
 require_once __DIR__ . '/miscTools.php';
 require_once __DIR__ . '/URLtools.php';
@@ -4238,7 +4239,7 @@ final class Template
         if (preg_match_all('~' . sprintf(self::PLACEHOLDER_TEXT, '(\d+)') . '~', $id, $matches)) {
             $num_placeholders = count($matches[1]);
             for ($i = 0; $i < $num_placeholders; $i++) {
-                $subtemplate = self::$all_templates[$matches[1][$i]];
+                $subtemplate = self::$all_templates[$matches[1][$i]] ?? throw new RuntimeException('Missing identifier template');
                 $subtemplate_name = $subtemplate->wikiname();
                 switch ($subtemplate_name) {
                     case "arxiv":
@@ -9893,7 +9894,8 @@ final class Template
 
     private function get_inline_doi_from_title(): void {
         if (preg_match("~(?:\s)*(?:# # # CITATION_BOT_PLACEHOLDER_TEMPLATE )(\d+)(?: # # #)(?:\s)*~i", $this->get('title'), $match)) {
-            $inline_doi = self::$all_templates[$match[1]]->inline_doi_information();
+            $subtemplate = self::$all_templates[$match[1]] ?? throw new RuntimeException('Missing title template');
+            $inline_doi = $subtemplate->inline_doi_information();
             if ($inline_doi) {
                 if ($this->add_if_new('doi', mb_trim($inline_doi[0]))) {
                     // Add doi
@@ -10145,15 +10147,36 @@ final class Template
         return false;
     }
 
-    public function block_modifications(): void {
-        // {{void}} should be just like a comment, BUT this code will not stop the normalization of the hidden template which has already been done
+    public function block_modifications(?WikitextWorkBudget $work_budget = null): void {
+        // Templates are extracted inside out. Expanding the highest remaining
+        // index first must strictly lower the next index, even for siblings.
+        $work_budget ??= new WikitextWorkBudget();
+        $own_index = array_search($this, self::$all_templates, true);
+        $limit = $own_index === false ? count(self::$all_templates) : $own_index;
         $tmp = $this->parsed_text();
-        while (preg_match_all('~' . sprintf(self::PLACEHOLDER_TEXT, '(\d+)') . '~', $tmp, $matches)) {
-            $num_matches = count($matches[1]);
-            for ($i = 0; $i < $num_matches; $i++) {
-                $subtemplate = self::$all_templates[$matches[1][$i]];
-                $tmp = str_replace($matches[0][$i], $subtemplate->parsed_text(), $tmp);
+        $pattern = '~' . sprintf(self::PLACEHOLDER_TEXT, '(\d+)') . '~';
+        while (true) {
+            $work_budget->scan($tmp);
+            $found = preg_match_all($pattern, $tmp, $matches);
+            if ($found === false) {
+                throw new WikitextTooComplexException();
             }
+            if ($found === 0) {
+                break;
+            }
+            $next = -1;
+            foreach ($matches[1] as $key) {
+                $index = (int) $key;
+                if ((string) $index !== $key || $index >= $limit || !isset(self::$all_templates[$index])) {
+                    throw new RuntimeException('Invalid nested template reference');
+                }
+                $next = max($next, $index);
+            }
+            $limit = $next;
+            $needle = sprintf(self::PLACEHOLDER_TEXT, $next);
+            $replacement = self::$all_templates[$next]->parsed_text();
+            $work_budget->checkReplacement($tmp, $needle, $replacement);
+            $tmp = str_replace($needle, $replacement, $tmp);
         }
         // So we do not get an error when we parse a second time
         unset($this->rawtext); // @phan-suppress-current-line PhanTypeObjectUnsetDeclaredProperty
