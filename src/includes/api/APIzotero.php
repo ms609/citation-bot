@@ -350,11 +350,11 @@ final class Zotero {
                     // Progressive backoff before SSRN Zotero calls to prevent rate limiting
                     static $ssrn_calls = 0;
                     $ssrn_calls++;
-                    sleep($ssrn_calls <= 1 ? 2 : 5);
+                    GadgetDeadline::pause($ssrn_calls <= 1 ? 2 : 5);
                     // Attempt Zotero expansion with retries if no metadata received
                     for ($attempt = 0; $attempt < 3; $attempt++) {
                         if ($attempt > 0) {
-                            sleep($attempt === 1 ? 2 : 5);
+                            GadgetDeadline::pause($attempt === 1 ? 2 : 5);
                         }
                         self::expand_by_zotero($template, 'https://papers.ssrn.com/sol3/papers.cfm?abstract_id=' . $template->get('ssrn'));
                         if ($template->has('title')) {
@@ -797,7 +797,7 @@ final class Zotero {
                     $failure_reason = 'lock-timeout';
                     return false;
                 }
-                usleep((int) min(50000, max(1, ceil($remaining / 1000.0))));
+                GadgetDeadline::pauseMicros((int) min(50000, max(1, ceil($remaining / 1000.0))));
             } while (true);
             if (!self::citoid_lock_file_matches_path($lock, $lock_path)) {
                 $failure_reason = 'lock-integrity';
@@ -823,7 +823,7 @@ final class Zotero {
             $deadline = hrtime(true) + 1000000000;
             $remaining = $deadline - hrtime(true);
             while ($remaining > 0) {
-                usleep((int) min(1000000, max(1, ceil($remaining / 1000.0))));
+                GadgetDeadline::pauseMicros((int) min(1000000, max(1, ceil($remaining / 1000.0))));
                 $remaining = $deadline - hrtime(true);
             }
             if (!self::citoid_lock_file_matches_path($lock, $lock_path)) {
@@ -904,7 +904,7 @@ final class Zotero {
         $delay = max(self::retry_delay_microseconds(self::$zotero_failures_count), self::$zotero_retry_after_microseconds);
         $delay = min($delay, self::ZOTERO_MAX_DELAY_MICROSECONDS);
         self::$zotero_retry_after_microseconds = 0;
-        usleep($delay);
+        GadgetDeadline::pauseMicros($delay);
         $failure_reason = null;
         try {
             $zotero_response = self::citoid_guarded_send(
@@ -930,7 +930,7 @@ final class Zotero {
             return self::ERROR_DONE;
         }
         if ($zotero_response === '' && self::citoid_empty_body_retryable($response_code)) {
-            sleep(2); // @codeCoverageIgnore
+            GadgetDeadline::pause(2); // @codeCoverageIgnore
             try {
                 $failure_reason = null;
                 $zotero_response = self::citoid_guarded_send(

@@ -286,7 +286,7 @@ function xml_post(string $url, string $post): ?SimpleXMLElement {
     }
     $xml = parse_entrez_xml_response($output);
     if ($xml === null) {
-        sleep(1);
+        GadgetDeadline::pause(1);
         return null;
     }
     return $xml;
@@ -302,7 +302,7 @@ function find_pmid(Template $template): void {
     if ($results[1] === 1) {
         // Double check title if we did not use DOI
         if ($template->has('title') && !in_array('doi', $results[2], true)) {
-            usleep(100000); // Wait 1/10 of a second since we just tried
+            GadgetDeadline::pauseMicros(100000); // Wait 1/10 of a second since we just tried
             $xml = get_entrez_xml('pubmed', $results[0]);
             if ($xml === null || !isset($xml->DocSum) || count($xml->DocSum) !== 1) {
                 report_inline("Unable to query PubMed.");
@@ -461,11 +461,11 @@ function do_pumbed_query(Template $template, array $terms): array {
         }
     }
     $query = mb_substr($query, 5); // Chop off initial " AND "
-    usleep(20000); // Wait 1/50 of a second since we probably just tried
+    GadgetDeadline::pauseMicros(20000); // Wait 1/50 of a second since we probably just tried
     $xml = get_entrez_xml('esearch_pubmed', $query);
     // @codeCoverageIgnoreStart
     if ($xml === null) {
-        sleep(1);
+        GadgetDeadline::pause(1);
         report_inline("no results.");
         return ['', 0, []];
     }

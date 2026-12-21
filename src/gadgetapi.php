@@ -6,6 +6,8 @@ declare(strict_types=1);
 set_time_limit(120);
 
 require_once __DIR__ . '/includes/GadgetApi.php';
+require_once __DIR__ . '/includes/GadgetDeadline.php';
+GadgetDeadline::begin((int) hrtime(true));
 require_once __DIR__ . '/includes/RequestRateLimit.php';
 
 $gadget_initial_ob_level = ob_get_level();
@@ -46,6 +48,7 @@ try {
     $page = new Page(new WikitextWorkBudget());
     $page->parse_text($originalText);
     $page->expand_text();
+    GadgetDeadline::check();
     ob_end_clean();
     $newText = wiki_output_nfc($page->parsed_text());
     $originalText = wiki_output_nfc($originalText);
@@ -107,4 +110,6 @@ try {
         error_log('gadgetapi failure: ' . $exception::class . ': ' . $exception->getMessage());
     }
     gadget_api_error('internal_error', 500);
+} finally {
+    GadgetDeadline::clear();
 }

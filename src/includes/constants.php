@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/GadgetDeadline.php';
+
 require_once __DIR__ . '/PublicConfig.php';
 
 // @codeCoverageIgnoreStart

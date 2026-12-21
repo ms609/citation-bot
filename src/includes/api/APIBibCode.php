@@ -703,7 +703,7 @@ function Bibcode_Response_Processing(array $curl_opts, string $adsabs_url): stdC
                 if (is_int($time_to_sleep) && ($time_to_sleep > 0)) {
                     $retry_msg .= ' Sleeping...';
                     report_warning($retry_msg);
-                    sleep($time_to_sleep);
+                    GadgetDeadline::pause($time_to_sleep);
                 } elseif (is_int($time_to_sleep) && ($time_to_sleep < 0)) {
                     $retry_msg .= ' Exiting. Please run the bot later to retry AdsAbs API call when the limit will reset.';
                     report_warning($retry_msg);

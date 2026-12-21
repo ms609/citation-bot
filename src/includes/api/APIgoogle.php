@@ -90,7 +90,7 @@ function expand_by_google_books_inner(Template $template, string $url_type, bool
     if ($ch === null) {
         $ch = bot_curl_init(1.0, [], 8 * 1024 * 1024);
     }
-    set_time_limit(120);
+    GadgetDeadline::checkpoint();
     if ($url_type) {
         $url = $template->get($url_type);
         if (!$url) {
@@ -155,16 +155,19 @@ function expand_by_google_books_inner(Template $template, string $url_type, bool
              * @psalm-taint-escape file
              */
             $google_book_url = 'https://books.google.com/books?vid=ISBN' . $isbn;
-            curl_setopt($ch, CURLOPT_URL, $google_book_url);
-            $google_content = bot_curl_exec($ch);
-            $google_content = safe_preg_replace('~book_other_versions_anchor.*$~', '', $google_content);
-            if (preg_match_all('~(?:content|html)\?id=(............)(?:&amp|")~', $google_content, $google_results)) {
-                  $google_results = $google_results[1];
-                  $google_results = array_unique($google_results);
-                if (count($google_results) === 1) {
-                    $gid = $google_results[0];
-                    $url = 'https://books.google.com/books?id=' . $gid;
+            $book_id = GadgetDeadline::bookId($isbn, static function () use ($ch, $google_book_url): string {
+                curl_setopt($ch, CURLOPT_URL, $google_book_url);
+                $content = safe_preg_replace('~book_other_versions_anchor.*$~', '', bot_curl_exec($ch));
+                if (preg_match_all('~(?:content|html)\?id=(............)(?:&amp|")~', $content, $results)) {
+                    $ids = array_unique($results[1]);
+                    if (count($ids) === 1) {
+                        return $ids[0];
+                    }
                 }
+                return '';
+            });
+            if ($book_id !== '') {
+                $url = 'https://books.google.com/books?id=' . $book_id;
             }
         }
     }
@@ -221,7 +224,7 @@ function google_book_details(Template $template, string $gid): void {
     if ($ch === null) {
         $ch = bot_curl_init(1.0, [], 8 * 1024 * 1024);
     }
-    set_time_limit(120);
+    GadgetDeadline::checkpoint();
     $google_book_url = "https://books.google.com/books/feeds/volumes/" . $gid;
     curl_setopt($ch, CURLOPT_URL, $google_book_url);
     $data = bot_curl_exec($ch);
