@@ -1000,6 +1000,9 @@ function title_case(string $text): string {
  *          If not, it won't capitalize after : etc.
  */
 function title_capitalization(string $in, bool $caps_after_punctuation): string {
+    if ($in === '') {
+        return '';
+    }
     // Use 'straight quotes' per WP:MOS
     $new_case = straighten_quotes(mb_trim($in), false);
     if (mb_substr($new_case, 0, 1) === "[" && mb_substr($new_case, -1) === "]") {
