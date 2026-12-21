@@ -3908,6 +3908,10 @@ final class Template
             if (mb_stripos($p->param, 'CITATION_BOT_PLACEHOLDER_EMPTY') === false) {
                 continue;
             }
+            if ($p->val === '') {
+                // The final pass removes blanks after preserving positional precedence.
+                continue;
+            }
             $dat = $p->val;
             $endnote_test = explode("\n%", "\n" . $dat);
             if (isset($endnote_test[1])) {
@@ -4015,17 +4019,24 @@ final class Template
             $shortish = -1;
             $comp = '';
             $closest = '';
-            $parameter_list = [];
-            foreach (PARAMETER_LIST as $parameter) {
-                if (mb_strpos($parameter, '#') === false) {
-                    $parameter_list[] = $parameter;
-                } else {
-                    for ($i = 1; $i < 99; $i++) {
-                        $parameter_list[] = str_replace('#', (string) $i, $parameter);
+            if ($dat === '') {
+                $p->val = '';
+                continue;
+            }
+            static $parameter_list = null;
+            if ($parameter_list === null) {
+                $parameter_list = [];
+                foreach (PARAMETER_LIST as $parameter) {
+                    if (mb_strpos($parameter, '#') === false) {
+                        $parameter_list[] = $parameter;
+                    } else {
+                        for ($i = 1; $i < 99; $i++) {
+                            $parameter_list[] = str_replace('#', (string) $i, $parameter);
+                        }
                     }
                 }
+                $parameter_list = array_reverse($parameter_list); // Longer things first
             }
-            $parameter_list = array_reverse($parameter_list); // Longer things first
 
             $separator = '(?:\h*[:：＝]\h*|\h+-?\h*|[+-](?=[0-9]))';
             foreach ($parameter_list as $parameter) {
