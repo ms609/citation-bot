@@ -351,7 +351,7 @@ function bot_curl_init(float $time, array $ops, int $max_bytes): CurlHandle {
         CURLOPT_COOKIESESSION => true,
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_HEADEROPT => CURLHEADER_UNIFIED,
-        CURLOPT_PROGRESSFUNCTION => 'curl_limit_page_size',
+        CURLOPT_PROGRESSFUNCTION => 'bot_curl_progress_with_gate_heartbeat',
         CURLOPT_NOPROGRESS => false,
         // Enable libcurl's in-memory cookie engine. Cookies remain available
         // to subsequent transfers on this handle without placing shared
