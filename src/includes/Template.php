@@ -5441,10 +5441,14 @@ final class Template
                 $this->set($param, safe_preg_replace("~^\xE2\x80\x8B~", " ", $this->get($param))); // Zero-width at start
                 $this->set($param, safe_preg_replace("~\xE2\x80\x8B$~", " ", $this->get($param))); // Zero-width at end
                 while (preg_match("~^&nbsp;(.+)$~u", $this->get($param), $matches)) {
-                    $this->set($param, mb_trim($matches[1], " \t\n\r\0\x0B"));
+                    if (!$this->set($param, mb_trim($matches[1], " \t\n\r\0\x0B"))) {
+                        return;
+                    }
                 }
                 while (preg_match("~^(.+)&nbsp;$~u", $this->get($param), $matches)) {
-                    $this->set($param, mb_trim($matches[1], " \t\n\r\0\x0B"));
+                    if (!$this->set($param, mb_trim($matches[1], " \t\n\r\0\x0B"))) {
+                        return;
+                    }
                 }
             }
         }
