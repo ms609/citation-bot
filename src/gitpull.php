@@ -240,7 +240,7 @@ try {
             ".\n" .
             $git_hub;
     } else {
-        $reset = gitpull_run_git(['reset', '--hard', 'origin/master'], dirname(__DIR__));
+        $reset = gitpull_reset_under_lock($lockHandle, dirname(__DIR__));
         if ($reset['status'] !== 0) {
             $git_status = 500;
             $git_hub .=
