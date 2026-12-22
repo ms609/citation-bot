@@ -2452,7 +2452,10 @@ final class TemplatePart4Test extends testBaseClass {
         $this->assertStringContainsString('10.1186/s12915-020-00940-y|Title|doi-access=free', $doi_t->parsed_text());
     }
 
-    /** @param list<int> $parts */
+    /**
+     * @param string $doi
+     * @param list<int> $parts
+     */
     private static function standalone_doi_record(string $doi, array $parts): object {
         return (object) [
             'DOI' => $doi,
