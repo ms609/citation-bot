@@ -2452,12 +2452,305 @@ final class TemplatePart4Test extends testBaseClass {
         $this->assertStringContainsString('10.1186/s12915-020-00940-y|Title|doi-access=free', $doi_t->parsed_text());
     }
 
-    public function testDoiTemplateConditionalPrefixNotTagged(): void {
-        // Standalone {{doi}} carries no date, so conditional rules must not fire there
-        $doi_t = new Template();
-        $doi_t->parse_text('{{doi|10.1002/hbm.20131}}');
-        $doi_t->set_free_doi_access();
-        $this->assertNull($doi_t->get2('doi-access'));
+    /** @param list<int> $parts */
+    private static function standalone_doi_record(string $doi, array $parts): object {
+        return (object) [
+            'DOI' => $doi,
+            'published' => (object) ['date-parts' => [$parts]],
+        ];
+    }
+
+    /** @return array<string, array{string, ?object, string, ?string}> */
+    public static function standaloneDoiConditionalCases(): array {
+        $pnas = '10.1073/pnas.0709951105';
+        $pnas_text = '{{doi|' . $pnas . '}}';
+        $pnas_free = '{{doi|' . $pnas . '|doi-access=free}}';
+        $old = self::standalone_doi_record('10.1073/PNAS.0709951105', [2008, 7, 22]);
+        $recent = self::standalone_doi_record($pnas, [(int) date('Y'), (int) date('n')]);
+        $ambiguous = clone $old;
+        $ambiguous->{'published-print'} = $recent->published;
+        $recent_later = (object) ['DOI' => $pnas, 'published-print' => $recent->published];
+        $five_months_ago = strtotime('first day of -5 months');
+        $seven_months_ago = strtotime('first day of -7 months');
+        $recent_later->{'published-online'} = (object) [
+            'date-parts' => [[(int) date('Y', $seven_months_ago), (int) date('n', $seven_months_ago)]],
+        ];
+        $hbm = '10.1002/hbm.20131';
+        $hbm_text = '{{doi|' . $hbm . '}}';
+        $tnsre = '10.1109/tnsre.1234';
+        $tnsre_text = '{{doi|' . $tnsre . '}}';
+        $hindawi = '10.1155/123456';
+        $hindawi_text = '{{doi|' . $hindawi . '}}';
+        $annual = '10.1146/annurev-publhealth-1234';
+        $annual_text = '{{doi|' . $annual . '}}';
+        $jeb = '10.1242/jeb.123456';
+        $jeb_text = '{{doi|' . $jeb . '}}';
+        $eight_months_ago = strtotime('first day of -8 months');
+
+        return [
+            'original FlyNap spacing and alias' => [
+                '{{ DOI |' . $pnas . '}}', $old, '{{ doi |' . $pnas . '|doi-access=free}}', $pnas,
+            ],
+            'leading whitespace' => [
+                '{{doi| ' . $pnas . '}}', $old, '{{doi| ' . $pnas . '| doi-access=free}}', $pnas,
+            ],
+            'blank access field' => [
+                '{{doi|' . $pnas . '|doi-access=}}', $old, $pnas_free, $pnas,
+            ],
+            'protected access field' => [
+                '{{doi|' . $pnas . '|doi-access=((limited))}}', null,
+                '{{doi|' . $pnas . '|doi-access=((limited))}}', null,
+            ],
+            'explicitly broken DOI' => [
+                '{{doi|' . $pnas . '|doi-broken-date=2025-08-01}}', null,
+                '{{doi|' . $pnas . '|doi-broken-date=2025-08-01}}', null,
+            ],
+            'inline title is not the DOI' => [
+                '{{doi-inline|10.1234/example|' . $pnas . '}}', null,
+                '{{doi-inline|10.1234/example|' . $pnas . '}}', null,
+            ],
+            'non-string identifier' => [
+                $pnas_text, (object) ['DOI' => [$pnas], 'published' => $old->published], $pnas_text, $pnas,
+            ],
+            'issued conflicts with publication' => [
+                $pnas_text, (object) ['DOI' => $pnas, 'published' => $old->published, 'issued' => $recent->published],
+                $pnas_text, $pnas,
+            ],
+            'online only' => [
+                $pnas_text, (object) ['DOI' => $pnas, 'published-online' => $old->published], $pnas_free, $pnas,
+            ],
+            'print only' => [
+                $pnas_text, (object) ['DOI' => $pnas, 'published-print' => $old->published], $pnas_free, $pnas,
+            ],
+            'adjacent publication years both eligible' => [
+                $pnas_text, (object) ['DOI' => $pnas, 'published-online' => $old->published,
+                    'published-print' => (object) ['date-parts' => [[2009, 1]]]], $pnas_free, $pnas,
+            ],
+            'inconsistent old publication years' => [
+                $pnas_text, (object) ['DOI' => $pnas, 'published-online' => $old->published,
+                    'published-print' => (object) ['date-parts' => [[2012, 1]]]], $pnas_text, $pnas,
+            ],
+            'date range is ambiguous' => [
+                $pnas_text, (object) ['DOI' => $pnas, 'published' => (object) ['date-parts' => [[2007], [2008]]]],
+                $pnas_text, $pnas,
+            ],
+            'valid leap day' => [
+                $pnas_text, self::standalone_doi_record($pnas, [2008, 2, 29]), $pnas_free, $pnas,
+            ],
+            'invalid leap day' => [
+                $pnas_text, self::standalone_doi_record($pnas, [2009, 2, 29]), $pnas_text, $pnas,
+            ],
+            'empty date' => [$pnas_text, self::standalone_doi_record($pnas, []), $pnas_text, $pnas],
+            'extra date part' => [
+                $pnas_text, self::standalone_doi_record($pnas, [2008, 7, 22, 1]), $pnas_text, $pnas,
+            ],
+            'print and online straddle journal flip' => [
+                $hbm_text, (object) ['DOI' => $hbm, 'published-online' => (object) ['date-parts' => [[2019, 12]]],
+                    'published-print' => (object) ['date-parts' => [[2020, 1]]]], $hbm_text, $hbm,
+            ],
+            'legacy broken DOI alias' => [
+                '{{doi|' . $pnas . '|doi-inactive-date=2015}}', null,
+                '{{doi|' . $pnas . '|doi-inactive-date=2015}}', null,
+            ],
+            'markup in DOI' => [
+                '{{doi|10.1073/pnas.<b>article</b>}}', null, '{{doi|10.1073/pnas.<b>article</b>}}', null,
+            ],
+            'publisher landing page' => ['{{doi|10.1073/pnas}}', null, '{{doi|10.1073/pnas}}', null],
+            'reported PNAS DOI' => [$pnas_text, $old, $pnas_free, $pnas],
+            'inline with display text' => [
+                '{{doi-inline|' . $pnas . '|Article title}}', $old,
+                '{{doi-inline|' . $pnas . '|Article title|doi-access=free}}', $pnas,
+            ],
+            'explicit numbered parameters out of order' => [
+                '{{doi-inline|2=Article title|1=' . $pnas . '}}', $old,
+                '{{doi-inline|2=Article title|1=' . $pnas . '|doi-access=free}}', $pnas,
+            ],
+            'existing restricted access upgraded once' => [
+                '{{doi|' . $pnas . '|doi-access=limited}}', $old, $pnas_free, $pnas,
+            ],
+            'already free needs no lookup' => [$pnas_free, null, $pnas_free, null],
+            'current month not free' => [$pnas_text, $recent, $pnas_text, $pnas],
+            'recent article preserves existing access' => [
+                '{{doi|' . $pnas . '|doi-access=limited}}', $recent,
+                '{{doi|' . $pnas . '|doi-access=limited}}', $pnas,
+            ],
+            'year only old enough' => [
+                $pnas_text, self::standalone_doi_record($pnas, [2008]), $pnas_free, $pnas,
+            ],
+            'year only current' => [
+                $pnas_text, self::standalone_doi_record($pnas, [(int) date('Y')]), $pnas_text, $pnas,
+            ],
+            'five months ago' => [
+                $pnas_text, self::standalone_doi_record($pnas, [
+                    (int) date('Y', $five_months_ago), (int) date('n', $five_months_ago),
+                ]), $pnas_text, $pnas,
+            ],
+            'seven months ago' => [
+                $pnas_text, self::standalone_doi_record($pnas, [
+                    (int) date('Y', $seven_months_ago), (int) date('n', $seven_months_ago),
+                ]), $pnas_free, $pnas,
+            ],
+            'more recent print date is not yet free' => [$pnas_text, $recent_later, $pnas_text, $pnas],
+            'contradictory years' => [$pnas_text, $ambiguous, $pnas_text, $pnas],
+            'unavailable API' => [$pnas_text, null, $pnas_text, $pnas],
+            'empty Crossref response' => [$pnas_text, new stdClass(), $pnas_text, $pnas],
+            'mismatching DOI' => [
+                $pnas_text, self::standalone_doi_record('10.1073/pnas.0000000', [2008]), $pnas_text, $pnas,
+            ],
+            'missing registered DOI' => [
+                $pnas_text, (object) ['published' => $old->published], $pnas_text, $pnas,
+            ],
+            'registration date is not a publication date' => [
+                $pnas_text, (object) ['DOI' => $pnas, 'created' => $old->published], $pnas_text, $pnas,
+            ],
+            'issued publication date fallback' => [
+                $pnas_text, (object) ['DOI' => $pnas, 'issued' => $old->published], $pnas_free, $pnas,
+            ],
+            'malformed publication date' => [
+                $pnas_text, self::standalone_doi_record($pnas, [2008, 2, 30]), $pnas_text, $pnas,
+            ],
+            'future publication date' => [
+                $pnas_text, self::standalone_doi_record($pnas, [(int) date('Y') + 1]), $pnas_text, $pnas,
+            ],
+            'date parts must be integers' => [
+                $pnas_text, (object) ['DOI' => $pnas, 'published' => (object) ['date-parts' => [['2008']]]],
+                $pnas_text, $pnas,
+            ],
+            'date with missing parts' => [
+                $pnas_text, (object) ['DOI' => $pnas, 'published' => new stdClass()], $pnas_text, $pnas,
+            ],
+            'malformed publication date does not fall back to issued' => [
+                $pnas_text, (object) ['DOI' => $pnas, 'published' => null, 'issued' => $old->published],
+                $pnas_text, $pnas,
+            ],
+            'Hindawi before free year' => [
+                $hindawi_text, self::standalone_doi_record($hindawi, [2006]), $hindawi_text, $hindawi,
+            ],
+            'Hindawi after free year' => [
+                $hindawi_text, self::standalone_doi_record($hindawi, [2007]),
+                '{{doi|' . $hindawi . '|doi-access=free}}', $hindawi,
+            ],
+            'HBM before flip' => [$hbm_text, self::standalone_doi_record($hbm, [2019]), $hbm_text, $hbm],
+            'HBM year-only after first-of-year flip' => [
+                $hbm_text, self::standalone_doi_record($hbm, [2020]), '{{doi|' . $hbm . '|doi-access=free}}', $hbm,
+            ],
+            'IEEE mid-year flip with year only' => [
+                $tnsre_text, self::standalone_doi_record($tnsre, [2020]), $tnsre_text, $tnsre,
+            ],
+            'IEEE mid-year flip with month' => [
+                $tnsre_text, self::standalone_doi_record($tnsre, [2020, 7]),
+                '{{doi|' . $tnsre . '|doi-access=free}}', $tnsre,
+            ],
+            'Annual Review year range' => [
+                $annual_text, self::standalone_doi_record($annual, [2017]),
+                '{{doi|' . $annual . '|doi-access=free}}', $annual,
+            ],
+            'Annual Review gap between rules' => [
+                $annual_text, self::standalone_doi_record($annual, [2019]), $annual_text, $annual,
+            ],
+            'Annual Review overlapping prefixes' => [
+                $annual_text, self::standalone_doi_record($annual, [2020]),
+                '{{doi|' . $annual . '|doi-access=free}}', $annual,
+            ],
+            'JEB twelve-month embargo still active' => [
+                $jeb_text, self::standalone_doi_record($jeb, [
+                    (int) date('Y', $eight_months_ago), (int) date('n', $eight_months_ago),
+                ]), $jeb_text, $jeb,
+            ],
+            'JEB twelve-month embargo elapsed' => [
+                $jeb_text, self::standalone_doi_record($jeb, [2010]),
+                '{{doi|' . $jeb . '|doi-access=free}}', $jeb,
+            ],
+            'unconditional DOI needs no lookup' => [
+                '{{doi|10.1371/journal.pone.0070414}}', null,
+                '{{doi|10.1371/journal.pone.0070414|doi-access=free}}', null,
+            ],
+            'unmatched prefix needs no lookup' => [
+                '{{doi|10.1234/nonfree-example}}', null, '{{doi|10.1234/nonfree-example}}', null,
+            ],
+            'missing DOI needs no lookup' => ['{{doi|2=Title}}', null, '{{doi|2=Title}}', null],
+            'invalid DOI needs no lookup' => [
+                '{{doi|10.1073/pnas. broken}}', null, '{{doi|10.1073/pnas. broken}}', null,
+            ],
+        ];
+    }
+
+    #[DataProvider('standaloneDoiConditionalCases')]
+    public function testStandaloneDoiConditionalAccess(string $text, ?object $record, string $expected,
+        ?string $requested_doi): void {
+        $lookups = [];
+        $this->with_function_stubs([
+            'query_crossref_newapi' => static function (string $doi) use (&$lookups, $record): ?object {
+                $lookups[] = $doi;
+                return $record;
+            },
+        ], function () use ($text, $expected, $requested_doi, &$lookups): void {
+            $template = new Template();
+            $template->parse_text($text);
+            $template->set_free_doi_access();
+            $this->assertSame($expected, $template->parsed_text());
+            $this->assertSame($requested_doi === null ? [] : [$requested_doi], $lookups);
+        });
+    }
+
+    public function testStandaloneDoiDoesNotPreventInlineTitleExtraction(): void {
+        $doi = '10.1073/pnas.0709951105';
+        $this->with_function_stubs([
+            'query_crossref_newapi' => self::standalone_doi_record($doi, [2008, 7, 22]),
+            'doi_works' => true,
+            'doi_active' => true,
+            'query_doi_api' => null,
+            'expand_by_doi' => null,
+            'get_doi_from_crossref' => null,
+            'get_doi_from_semanticscholar' => null,
+            'find_pmid' => null,
+            'expand_by_adsabs' => null,
+            'get_open_access_url' => null,
+        ], function () use ($doi): void {
+            $inline = '{{doi-inline|' . $doi . '|Circulating blood cells}}';
+            $text = '{{cite journal|title=' . $inline . '|journal=Example Journal|year=2008|doi=' . $doi . '}}';
+            $result = $this->process_page($text . ' Also ' . $inline)->parsed_text();
+            $this->assertStringContainsString('|title=Circulating blood cells', $result);
+            $this->assertStringContainsString('|doi=' . $doi, $result);
+            $this->assertStringEndsWith('Also {{doi-inline|' . $doi . '|Circulating blood cells|doi-access=free}}', $result);
+        });
+    }
+
+    public function testStandaloneDoiSkipsProtectedPageContent(): void {
+        $text = '<nowiki>{{doi|10.1073/pnas.0709951105}}</nowiki> <!-- {{doi-inline|10.1073/pnas.0709951105|Title}} -->';
+        $this->with_function_stubs([
+            'query_crossref_newapi' => static function (): never {
+                throw new LogicException('Unexpected Crossref lookup for protected text');
+            },
+        ], function () use ($text): void {
+            $this->assertSame($text, $this->process_page($text)->parsed_text());
+        });
+    }
+
+    public function testStandaloneDoiConditionalAccessPageCache(): void {
+        $pnas = '10.1073/pnas.0709951105';
+        $unavailable = '10.1073/pnas.0000000';
+        $lookups = [];
+        $record = self::standalone_doi_record($pnas, [2008, 7, 22]);
+        $this->with_function_stubs([
+            'query_crossref_newapi' => static function (string $doi) use (&$lookups, $pnas, $record): ?object {
+                $lookups[] = $doi;
+                return $doi === $pnas ? $record : null;
+            },
+        ], function () use ($pnas, $unavailable, &$lookups): void {
+            $upper = mb_strtoupper($pnas);
+            $text = '{{doi|' . $pnas . '}} and {{doi-inline|' . $upper . '|Article title}}; ' .
+                '{{doi|' . $unavailable . '}} and {{doi-inline|' . $unavailable . '|Other title}}.';
+            $expected = '{{doi|' . $pnas . '|doi-access=free}} and {{doi-inline|' . $upper .
+                '|Article title|doi-access=free}}; {{doi|' . $unavailable . '}} and {{doi-inline|' .
+                $unavailable . '|Other title}}.';
+            $this->assertSame($expected, $this->process_page($text)->parsed_text());
+            $this->assertSame([$pnas, $unavailable], $lookups);
+            $lookups = [];
+            // A failed lookup is cached only within the current page.
+            $this->assertSame($expected, $this->process_page($expected)->parsed_text());
+            $this->assertSame([$unavailable], $lookups);
+        });
     }
 
     public function testDoiFreePrefixPreservesLeadingSpace(): void {

@@ -463,12 +463,6 @@ class Page {
         $our_templates_slight = [];
         /** @var array<Template> $our_templates_conferences */
         $our_templates_conferences = [];
-        // Tag standalone {{doi}} and {{doi-inline}} templates with free-DOI access
-        foreach ($all_templates as $this_template) {
-            if (in_array($this_template->wikiname(), ['doi', 'doi-inline'], true)) {
-                $this_template->set_free_doi_access();
-            }
-        }
         report_phase('Remedial work to prepare citations');
         foreach ($all_templates as $this_template) {
             GadgetDeadline::checkpoint();
@@ -652,8 +646,15 @@ class Page {
         }
         GadgetDeadline::checkpoint();
 
+        // Prepare parent citations first. A title containing {{doi-inline}} must still
+        // have its two positional arguments when get_inline_doi_from_title() reads it.
+        $conditional_doi_cache = [];
         // Record modifications from all templates (including those not in our_templates or our_templates_slight)
         foreach ($all_templates as $this_template) {
+            if (in_array($this_template->wikiname(), ['doi', 'doi-inline'], true)) {
+                GadgetDeadline::checkpoint();
+                $this_template->set_free_doi_access($conditional_doi_cache);
+            }
             if (!in_array($this_template->wikiname(), TEMPLATES_WE_PROCESS, true) &&
                 !in_array($this_template->wikiname(), TEMPLATES_WE_SLIGHTLY_PROCESS, true) &&
                 !in_array($this_template->wikiname(), TEMPLATES_WE_BARELY_PROCESS, true)) {

@@ -950,8 +950,8 @@ const DOI_FREE_PREFIX = [
  * - EMBARGO_MONTHS: pub date + value months <= now; falls back to end of year when only year is known
  * - YEAR_RANGE: publication year within the inclusive YYYY-YYYY value
  * If no parseable date is present, no free tag is added.
- * Note: these rules apply only through the `doi` tidy path (`doi_free_check_conditional`).
- * Standalone {{doi}}/{{doi-inline}} templates carry no date, so `set_free_doi_access()` ignores them.
+ * Normal citations use their own publication dates. Standalone {{doi}}/{{doi-inline}} templates
+ * use verified Crossref publication dates without adding publication-date parameters.
  * @var array<array{prefix: string, type: string, value: string}>
  */
 const DOI_FREE_CONDITIONAL = [

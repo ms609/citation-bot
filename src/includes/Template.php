@@ -9207,69 +9207,62 @@ final class Template
         return null;
     }
 
-    /** Applies DOI_FREE_CONDITIONAL rules; tags doi-access=free when pub date satisfies the rule. */
+    /** Applies DOI_FREE_CONDITIONAL rules using dates already present in a citation. */
     private function doi_free_check_conditional(string $doi): void {
         foreach (DOI_FREE_CONDITIONAL as $rule) {
-            if (mb_stripos($doi, $rule['prefix']) !== 0) {
-                continue;
+            if (mb_stripos($doi, $rule['prefix']) === 0 &&
+                self::doi_free_rule_applies($rule, $this->pub_year_extended(), $this->pub_exact_ts())) {
+                $this->add_if_new('doi-access', 'free');
             }
-            $rule_type  = $rule['type'];
-            $rule_value = $rule['value'];
-            if ($rule_type === 'AFTER_YEAR') {
-                $pub_year = $this->pub_year_extended();
-                if ($pub_year > 0 && $pub_year > (int) $rule_value) {
-                    $this->add_if_new('doi-access', 'free');
+        }
+    }
+
+    /** @param array{prefix: string, type: string, value: string} $rule */
+    private static function doi_free_rule_applies(array $rule, int $pub_year, ?int $pub_ts): bool {
+        $rule_type  = $rule['type'];
+        $rule_value = $rule['value'];
+        if ($rule_type === 'AFTER_YEAR') {
+            return $pub_year > 0 && $pub_year > (int) $rule_value;
+        }
+        if ($rule_type === 'AFTER_DATE') {
+            $free_after_ts = strtotime($rule_value);
+            if ($free_after_ts === false) {
+                return false;
+            }
+            if ($pub_ts !== null) {
+                return $pub_ts >= $free_after_ts;
+            }
+            // Year-only fallback: tag only when the whole publication year is post-flip.
+            if ($pub_year > 1000) {
+                $rule_year = (int) date('Y', $free_after_ts);
+                $rule_is_first_of_year = (date('m-d', $free_after_ts) === '01-01');
+                return $pub_year > $rule_year || ($rule_is_first_of_year && $pub_year === $rule_year);
+            }
+        } elseif ($rule_type === 'YEAR_RANGE') {
+            if ($pub_year > 1000) {
+                // Malformed or reversed ranges tag nothing; ConstantsTest enforces the structure.
+                $range_bounds = explode('-', $rule_value, 2);
+                if (count($range_bounds) === 2) {
+                    $start_year = (int) $range_bounds[0];
+                    $end_year   = (int) $range_bounds[1];
+                    return $pub_year >= $start_year && $pub_year <= $end_year;
                 }
-            } elseif ($rule_type === 'AFTER_DATE') {
-                $pub_ts = $this->pub_exact_ts();
-                $free_after_ts = strtotime($rule_value);
-                if ($pub_ts !== null && $free_after_ts !== false && $pub_ts >= $free_after_ts) {
-                    $this->add_if_new('doi-access', 'free');
-                } elseif ($pub_ts === null && $free_after_ts !== false) {
-                    // Year-only fallback: tag only when the whole publication year is post-flip
-                    $pub_year = $this->pub_year_extended();
-                    if ($pub_year > 1000) { // Sanity-check: must be a plausible year
-                        $rule_year = (int) date('Y', $free_after_ts);
-                        $rule_is_first_of_year = (date('m-d', $free_after_ts) === '01-01');
-                        if ($pub_year > $rule_year || ($rule_is_first_of_year && $pub_year === $rule_year)) {
-                            $this->add_if_new('doi-access', 'free');
-                        }
-                    }
-                }
-            } elseif ($rule_type === 'YEAR_RANGE') {
-                $pub_year = $this->pub_year_extended();
-                if ($pub_year > 1000) { // Sanity-check: must be a plausible year
-                    // Malformed or reversed ranges intentionally tag nothing; ConstantsTest enforces the structure.
-                    $range_bounds = explode('-', $rule_value, 2);
-                    if (count($range_bounds) === 2) {
-                        $start_year = (int) $range_bounds[0];
-                        $end_year   = (int) $range_bounds[1];
-                        if ($pub_year >= $start_year && $pub_year <= $end_year) {
-                            $this->add_if_new('doi-access', 'free');
-                        }
-                    }
-                }
-            } elseif ($rule_type === 'EMBARGO_MONTHS') {
-                $pub_ts = $this->pub_exact_ts();
-                if ($pub_ts === null) {
-                    // Dec 31: conservative year-only fallback
-                    $pub_year = $this->pub_year_extended();
-                    if ($pub_year > 1000) { // Sanity-check: must be a plausible year
-                        $pub_ts = mktime(0, 0, 0, 12, 31, $pub_year);
-                    }
-                }
-                if ($pub_ts !== null && $pub_ts !== false) {
-                    // end of month for safety
-                    $end_of_month = mktime(0, 0, 0, (int) date('n', $pub_ts), (int) date('t', $pub_ts), (int) date('Y', $pub_ts));
-                    if ($end_of_month !== false) {
-                        $free_after_ts = strtotime('+' . (int) $rule_value . ' months', $end_of_month);
-                        if (time() >= $free_after_ts) {
-                            $this->add_if_new('doi-access', 'free');
-                        }
-                    }
+            }
+        } elseif ($rule_type === 'EMBARGO_MONTHS') {
+            if ($pub_ts === null && $pub_year > 1000) {
+                // Dec 31: conservative year-only fallback.
+                $pub_ts = mktime(0, 0, 0, 12, 31, $pub_year);
+            }
+            if ($pub_ts !== null && $pub_ts !== false) {
+                // End of month for safety.
+                $end_of_month = mktime(0, 0, 0, (int) date('n', $pub_ts), (int) date('t', $pub_ts), (int) date('Y', $pub_ts));
+                if ($end_of_month !== false) {
+                    $free_after_ts = strtotime('+' . (int) $rule_value . ' months', $end_of_month);
+                    return time() >= $free_after_ts;
                 }
             }
         }
+        return false;
     }
 
     /** @return array<string> */
@@ -9404,27 +9397,83 @@ final class Template
         return '';
     }
 
-    /** For {{doi}}/{{doi-inline}} templates: add doi-access=free if DOI matches a free prefix */
-    public function set_free_doi_access(): void {
-        $doi = $this->param_value(0);
-        if ($doi !== '') {
-            foreach (DOI_FREE_PREFIX as $prefix) {
-                if (mb_stripos($doi, $prefix) === 0) {
-                    if ($this->has_but_maybe_blank('doi-access')) {
-                        $this->set('doi-access', 'free');
-                    } else {
-                        $p = new Parameter();
-                        $p->pre = $this->param[0]->pre;
-                        $p->param = 'doi-access';
-                        $p->eq = '=';
-                        $p->val = 'free';
-                        $p->post = '';
-                        $this->param[] = $p;
-                        report_add(echoable("Adding doi-access: free"));
-                    }
-                    break;
+    /**
+     * Check conditional prefixes using verified Crossref publication dates.
+     * @param array<string, bool> &$conditional_cache Page-local results, including unsuccessful lookups.
+     */
+    private static function standalone_doi_is_conditionally_free(string $doi, array &$conditional_cache): bool {
+        $key = mb_strtolower($doi);
+        if (isset($conditional_cache[$key])) {
+            return $conditional_cache[$key];
+        }
+        $rules = [];
+        foreach (DOI_FREE_CONDITIONAL as $rule) {
+            if (mb_stripos($doi, $rule['prefix']) === 0) {
+                $rules[] = $rule;
+            }
+        }
+        if ($rules === [] || mb_strlen($doi) > HandleCache::MAX_HDL_SIZE || !doi_valid($doi) ||
+            isset(BAD_DOI_ARRAY[$key]) || isset(NULL_DOI_ANNOYING[$key]) ||
+            preg_match('~[<>{}\[\]\x00-\x1F]~u', $doi) !== 0) {
+            return false;
+        }
+        $dates = crossref_standalone_doi_dates($doi);
+        if ($dates === []) {
+            $conditional_cache[$key] = false;
+            return false;
+        }
+        // Every documented publication date must satisfy at least one matching rule.
+        // This avoids premature tagging when print and online dates differ.
+        foreach ($dates as $date) {
+            foreach ($rules as $rule) {
+                if (self::doi_free_rule_applies($rule, $date['year'], $date['timestamp'])) {
+                    continue 2;
                 }
             }
+            $conditional_cache[$key] = false;
+            return false;
+        }
+        $conditional_cache[$key] = true;
+        return true;
+    }
+
+    /**
+     * For {{doi}}/{{doi-inline}} templates: tag free DOIs without expanding the template.
+     * @param array<string, bool> &$conditional_cache Shared by standalone templates on one page.
+     */
+    public function set_free_doi_access(array &$conditional_cache = []): void {
+        $doi_key = $this->get_param_key('1', true);
+        if ($doi_key === null || $this->get('doi-access') === 'free') {
+            return;
+        }
+        $doi = $this->param[$doi_key]->val;
+        if ($doi === '') {
+            return;
+        }
+        $free = false;
+        foreach (DOI_FREE_PREFIX as $prefix) {
+            if (mb_stripos($doi, $prefix) === 0) {
+                $free = true;
+                break;
+            }
+        }
+        if (!$free && (!$this->blank(DOI_BROKEN_ALIASES) || $this->get('doi-access') !== $this->get3('doi-access') ||
+            !self::standalone_doi_is_conditionally_free($doi, $conditional_cache))) {
+            return;
+        }
+        if ($this->has_but_maybe_blank('doi-access')) {
+            $this->set('doi-access', 'free');
+        } else {
+            $p = new Parameter();
+            // Copy indentation, not comments attached to an explicitly numbered parameter.
+            preg_match('~^\s*~u', $this->param[$doi_key]->pre, $spacing);
+            $p->pre = $spacing[0] ?? '';
+            $p->param = 'doi-access';
+            $p->eq = '=';
+            $p->val = 'free';
+            $p->post = '';
+            $this->param[] = $p;
+            report_add(echoable("Adding doi-access: free"));
         }
     }
 

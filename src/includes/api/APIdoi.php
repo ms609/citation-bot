@@ -1541,25 +1541,74 @@ function crossref_proceedings_title_valid(string $title): bool {
         !is_generic_title($title) && !has_unexpanded_cms_token($title);
 }
 
-/** Validate the complete date-parts shape, allowing year-only and year-month dates. */
-function crossref_proceedings_publication_year(mixed $date): ?int {
+/**
+ * Validate the complete date-parts shape, allowing year-only and year-month dates.
+ * @return non-empty-list<int>|null
+ */
+function crossref_publication_date_parts(mixed $date): ?array {
     $parts = is_object($date) ? ($date->{'date-parts'} ?? null) : null;
     if (!is_array($parts) || count($parts) !== 1 || !is_array($parts[0] ?? null) ||
         !array_is_list($parts[0]) || count($parts[0]) < 1 || count($parts[0]) > 3) {
         return null;
     }
-    $date_parts = $parts[0];
-    foreach ($date_parts as $part) {
+    $year = $parts[0][0];
+    if (!is_int($year)) {
+        return null;
+    }
+    $date_parts = [$year];
+    foreach (array_slice($parts[0], 1) as $part) {
         if (!is_int($part)) {
             return null;
         }
+        $date_parts[] = $part;
     }
-    $year = $date_parts[0];
     if ($year < 1000 || $year > (int) date('Y') + 2 ||
+        ($date_parts[1] ?? 1) > 12 || ($date_parts[2] ?? 1) > 31 ||
         !checkdate($date_parts[1] ?? 1, $date_parts[2] ?? 1, $year)) {
         return null;
     }
-    return $year;
+    return $date_parts;
+}
+
+function crossref_proceedings_publication_year(mixed $date): ?int {
+    return crossref_publication_date_parts($date)[0] ?? null;
+}
+
+/**
+ * Retrieve publication dates for a matching Crossref DOI without importing citation fields.
+ * @return list<array{year: int, timestamp: ?int}> An empty list means there is no reliable publication date.
+ */
+function crossref_standalone_doi_dates(string $doi): array {
+    $record = query_crossref_newapi($doi);
+    if ($record === null || !is_string($record->DOI ?? null) ||
+        !doi_metadata_identifiers_match($record->DOI, $doi)) {
+        return [];
+    }
+    $dates = [];
+    foreach (['published', 'published-print', 'published-online', 'issued'] as $field) {
+        if (!property_exists($record, $field)) {
+            continue;
+        }
+        $parts = crossref_publication_date_parts($record->{$field});
+        if ($parts === null || $parts[0] > (int) date('Y')) {
+            return [];
+        }
+        $timestamp = null;
+        if (count($parts) > 1) {
+            // The first day is conservative for journal access flip dates;
+            // embargo rules independently use the end of the publication month.
+            $timestamp = mktime(0, 0, 0, $parts[1], $parts[2] ?? 1, $parts[0]);
+            if ($timestamp === false || $timestamp > time()) {
+                return [];
+            }
+        }
+        $dates[] = ['year' => $parts[0], 'timestamp' => $timestamp];
+    }
+    $years = array_column($dates, 'year');
+    if ($years !== [] && max($years) - min($years) > 1) {
+        return [];
+    }
+    return $dates;
 }
 
 /**
