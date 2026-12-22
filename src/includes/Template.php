@@ -9399,6 +9399,7 @@ final class Template
 
     /**
      * Check conditional prefixes using verified Crossref publication dates.
+     * @param string $doi DOI to check.
      * @param array<string, bool> &$conditional_cache Page-local results, including unsuccessful lookups.
      */
     private static function standalone_doi_is_conditionally_free(string $doi, array &$conditional_cache): bool {
