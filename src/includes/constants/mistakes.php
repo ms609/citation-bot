@@ -1885,8 +1885,6 @@ const TEMPLATE_CONVERSIONS = [
     ['Doi', 'doi'],
     ['Deadurl', 'Dead link'],
     ['deadurl', 'dead link'],
-    ['Citeseerx', 'CiteSeerX'],
-    ['citeseerx', 'CiteSeerX'],
     ['GALE', 'Gale'],
     ['Ebsco', 'EBSCOhost'],
     ['Ebscohost', 'EBSCOhost'],
