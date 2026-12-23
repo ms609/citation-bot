@@ -1161,4 +1161,19 @@ final class PageTest extends testBaseClass {
             ],
         ];
     }
+
+    public function testRenamingAuthorToLastAloneIsNotSaved(): void {
+        foreach (['', '1'] as $n) {
+            $page = new TestPage();
+            $page->parse_text("{{cite journal |author{$n}=Smith |first{$n}=John |title=An imaginary fixture article |journal=Imaginary Fixture Quarterly |date=2001}}");
+            $this->assertFalse($page->expand_text());
+            $this->assertSame("{{cite journal |last{$n}=Smith |first{$n}=John |title=An imaginary fixture article |journal=Imaginary Fixture Quarterly |date=2001}}", $page->parsed_text());
+        }
+    }
+
+    public function testRenamingAuthorAlongsideARealChangeIsSaved(): void {
+        $page = new TestPage();
+        $page->parse_text('{{cite journal |author=Smith |first=John |title=An imaginary fixture article |journal=Imaginary Fixture Quarterly |date=2020-05}}');
+        $this->assertTrue($page->expand_text());
+    }
 }

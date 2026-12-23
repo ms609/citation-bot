@@ -729,6 +729,9 @@ class Page {
         $normalized_start = safe_preg_replace('~\s+\}\}~u', '}}', normalize_unicode_nfc($this->start_text));
         $normalized_text = safe_preg_replace('~\|\s*[\w-]+\s*=\s*(?=\||\}\})~u', '', $normalized_text);
         $normalized_start = safe_preg_replace('~\|\s*[\w-]+\s*=\s*(?=\||\}\})~u', '', $normalized_start);
+        // Renaming author= to last= does not change the rendered page
+        $normalized_text = safe_preg_replace('~\|(\s*)author(\d*)(\s*=)~u', '|$1last$2$3', $normalized_text);
+        $normalized_start = safe_preg_replace('~\|(\s*)author(\d*)(\s*=)~u', '|$1last$2$3', $normalized_start);
         return strcmp(str_replace($last_first_in, $last_first_out, str_ireplace($caps_ok, $caps_ok, $normalized_text)),
                                     str_replace($last_first_in, $last_first_out, str_ireplace($caps_ok, $caps_ok, $normalized_start))) !== 0;
     }
