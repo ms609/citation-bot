@@ -3,15 +3,16 @@
     "src/category.php": "c15d0544:2e8d5290:974abaad:277a1950:6912fc1d",
     "src/process_page.php": "b03c65ed:4dadb2cd:8afb012b:27c41b16:ead16f84",
     "src/resume.php": "60a87254:6e78e4e4:090d56e9:4020d9ee:4c813e90",
-    "src/gadgetapi.php": "944e5b3d:6d962e7c:e05187eb:50e44150:6eb9353f",
-    "src/includes/DeploymentGit.php": "d90edf69:f1ede017:02268413:65e8f050:0a9633dc",
+    "src/gadgetapi.php": "ae0d655f:380b16b1:d28d1f5d:a8a85f3d:cd0dfae0",
+    "src/includes/DeploymentGit.php": "24066fe2:46489478:38927189:f8eec800:291c2268",
     "src/includes/request_security.php": "5adb2956:495e334f:8d2098aa:dce5b607:82860a1f",
     "src/includes/user_messages.php": "aca32611:5d29e62a:6256cc11:fd378ea9:cd31734e",
-    "src/includes/setup.php": "2c1b64fd:705c7dc1:762274dd:eec323e2:45252123",
+    "src/includes/setup.php": "aed27d92:82013a19:bedf27ba:0159dcde:4177e33d",
     "src/includes/PublicConfig.php": "cc6443e8:98bce31a:5fa1faf3:29b7dc9c:fe1160db",
     "src/includes/GadgetApi.php": "d75ce047:7d79c11d:6b91b025:1dd8e442:65a9d5fe",
     "src/includes/WikiUnicode.php": "bb3cf2fc:a03790f9:640a994c:514d79f0:3e0bb0e6",
-    "src/gitpull.php": "1399501b:583df086:1d1e97bd:270333bb:253729f0"
+    "src/gitpull.php": "aeb029e9:b347a8c4:3288f93f:fb5f42c8:b8d2d6b1",
+    "src/includes/DeployToken.php": "1378ca7a:5121051e:1eb05c3e:82002c9c:3608cc88"
   },
   "findings": [
     {
@@ -45,16 +46,16 @@
     {
       "rule": "php.lang.security.injection.echoed-request.echoed-request",
       "path": "src/gadgetapi.php",
-      "line": 80,
+      "line": 83,
       "depends_on": ["src/includes/setup.php", "src/includes/PublicConfig.php", "src/includes/GadgetApi.php", "src/includes/WikiUnicode.php"],
       "reason": "The response remains JSON encoded with JSON_THROW_ON_ERROR and served as application/json. NFC normalization validates UTF-8 and fails closed before JSON encoding; HTML entity encoding would corrupt the API contract."
     },
     {
       "rule": "php.lang.security.exec-use.exec-use",
       "path": "src/includes/DeploymentGit.php",
-      "line": 46,
-      "depends_on": ["src/gitpull.php"],
-      "reason": "proc_open receives an argv array with fixed /usr/bin/git, not a shell string. The reviewed deployment caller uses fixed fetch/reset arguments and repository path after token authorization; subprocess environment is allowlisted. Re-review any new callers."
+      "line": 60,
+      "depends_on": ["src/gitpull.php", "src/includes/DeployToken.php"],
+      "reason": "proc_open receives an argv array with fixed /usr/bin/timeout and /usr/bin/git executables. The deployment endpoint uses fixed fetch/reset arguments and a fixed repository path after token authorization. The subprocess receives an allowlisted environment. Re-review any new callers."
     }
   ]
 }
