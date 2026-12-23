@@ -1003,6 +1003,17 @@ function title_capitalization(string $in, bool $caps_after_punctuation): string 
     if ($in === '') {
         return '';
     }
+    // Treat &nbsp; as a word break, so that "of&nbsp;Things" keeps a lower-case "of"
+    if (str_contains($in, '&nbsp;')) {
+        $old = preg_split('~(\s+|&nbsp;)~u', $in, -1, PREG_SPLIT_DELIM_CAPTURE);
+        $new = preg_split('~\s+~u', title_capitalization(str_replace('&nbsp;', ' ', $in), $caps_after_punctuation));
+        if ($old !== false && $new !== false && count($old) === 2 * count($new) - 1) {
+            foreach ($new as $i => $word) {
+                $old[2 * $i] = $word;
+            }
+            return implode('', $old);
+        }
+    }
     // Use 'straight quotes' per WP:MOS
     $new_case = straighten_quotes(mb_trim($in), false);
     if (mb_substr($new_case, 0, 1) === "[" && mb_substr($new_case, -1) === "]") {
@@ -1197,6 +1208,11 @@ function title_capitalization(string $in, bool $caps_after_punctuation): string 
     // Capitalization exceptions, e.g. Elife -> eLife
     $new_case = str_replace(UCFIRST_JOURNAL_ACRONYMS, JOURNAL_ACRONYMS, " " . $new_case . " ");
     $new_case = mb_trim($new_case); // remove spaces, needed for matching in LC_SMALL_WORDS
+
+    // Whole name only: "Journal of Theoretics" is a different journal
+    if ($new_case === 'Theoretics') {
+        $new_case = 'TheoretiCS';
+    }
 
     // Single letter at end should be capitalized (e.g. J Chem Phys E),
     // except for a non-Series label word followed by an originally lowercase article a.
@@ -1830,7 +1846,8 @@ function clean_dates(string $input): string { // See https://en.wikipedia.org/wi
     if (preg_match('~^(\d{4})\-(\d{2})$~', $input, $matches) && in_array(WIKI_BASE, ENGLISH_WIKI, true)) { // 2020-12 i.e. backwards
         $year = $matches[1];
         $month = (int) $matches[2];
-        if ($month > 0 && $month < 13) {
+        // "1910-12" may be the years 1910–1912, so leave it for a human
+        if ($month > 0 && $month < 13 && $month <= (int) mb_substr($year, 2)) {
             return MONTH_SEASONS[$month - 1] . ' ' . $year;
         }
     }

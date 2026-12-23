@@ -1857,4 +1857,37 @@ final class TextToolsTest extends testBaseClass {
     public function testUnicodeLevenshteinInvalidIdenticalBytesRemainEqual(): void {
         $this->assertSame(0, unicode_levenshtein("\xFFa", "\xFFa"));
     }
+
+    public function testCleanDatesLeavesPossibleYearRanges(): void {
+        foreach (['1901-02', '1910-12', '2000-01', '2001-02'] as $date) {
+            $this->assertSame($date, clean_dates($date));
+        }
+    }
+
+    public function testCleanDatesStillConvertsUnambiguousYearMonth(): void {
+        $this->assertSame('May 2020', clean_dates('2020-05'));
+        $this->assertSame('December 1914', clean_dates('1914-12'));
+        $this->assertSame('March 2005', clean_dates('2005-03'));
+    }
+
+    public function testPreparedCitationKeepsPossibleYearRange(): void {
+        $prepared = $this->prepare_citation('{{cite journal|date=1910-12}}');
+        $this->assertSame('1910-12', $prepared->get2('date'));
+    }
+
+    public function testTitleCapitalizationKeepsTheoretiCS(): void {
+        $this->assertSame('TheoretiCS', title_capitalization('TheoretiCS', true));
+        $this->assertSame('TheoretiCS', title_capitalization('Theoretics', true));
+    }
+
+    public function testTitleCapitalizationLeavesOtherTheoreticsNames(): void {
+        $this->assertSame('Journal of Theoretics', title_capitalization('Journal of Theoretics', true));
+        $this->assertSame('Theoretics of Science', title_capitalization('Theoretics of Science', true));
+    }
+
+    public function testTitleCapitalizationTreatsNbspAsWordBreak(): void {
+        $this->assertSame('Journal of&nbsp;Things', title_capitalization('Journal of&nbsp;Things', true));
+        $this->assertSame('Journal of&nbsp;Things', title_capitalization('Journal Of&nbsp;Things', true));
+        $this->assertSame('Annals of&nbsp;the Society', title_capitalization('Annals of&nbsp;the Society', true));
+    }
 }
