@@ -3138,8 +3138,8 @@ final class Template
                     // Seven months of difference
                     return $this->add($param_name, $value);
                 }
-                // TODO : re-checked & change this back to 6 months ago everyone in a while to compact all DOIs
-                $last_day = strtotime("23:59:59 1 July 2025");
+                // TODO : re-checked every once in a while to compact all DOIs
+                $last_day = strtotime("23:59:59 3 December 2026");
                 $check_date = $last_day - 126000;
                 // @codeCoverageIgnoreStart
                 if ($the_new > $last_day && $existing < $check_date) {
