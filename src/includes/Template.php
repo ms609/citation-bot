@@ -5389,6 +5389,12 @@ final class Template
         }
         if ($this->has($param)) {
             if (
+                mb_stripos($param, 'url') === false && // all characters are valid
+                mb_stripos($param, 'link') === false // inter-wiki links
+            ) {
+                $this->set($param, remove_zero_width_characters($this->get($param)));
+            }
+            if (
                 mb_stripos($param, 'separator') === false && // lone punctuation valid
                 mb_stripos($param, 'postscript') === false && // periods valid
                 mb_stripos($param, 'url') === false && // all characters are valid
@@ -5413,7 +5419,7 @@ final class Template
                 $this->set($param, safe_preg_replace('~&#x2013;~u', '&ndash;', $this->get($param)));
                 $this->set($param, safe_preg_replace('~&#x2014;~u', '&mdash;', $this->get($param)));
                 $this->set($param, safe_preg_replace('~&#x00026;~u', '&', $this->get($param)));
-                $this->set($param, safe_preg_replace('~&#8203;~u', ' ', $this->get($param)));
+                $this->set($param, safe_preg_replace('~&#8203;~u', '', $this->get($param))); // Zero-width space
                 $this->set($param, safe_preg_replace('~  +~u', ' ', $this->get($param))); // multiple spaces
                 $this->set($param, safe_preg_replace('~(?<!\&)&[Aa]pos;(?!&)~u', "'", $this->get($param))); // $apos;
                 $this->set($param, safe_preg_replace('~(?<!\&)&[Aa]mp;(?!&)~u', '&', $this->get($param))); // &Amp; => & but not if next character is & or previous character is ;
@@ -5449,8 +5455,6 @@ final class Template
             ) {
                 // Non-breaking spaces at ends
                 $this->set($param, mb_trim($this->get($param), " \t\n\r\0\x0B"));
-                $this->set($param, safe_preg_replace("~^\xE2\x80\x8B~", " ", $this->get($param))); // Zero-width at start
-                $this->set($param, safe_preg_replace("~\xE2\x80\x8B$~", " ", $this->get($param))); // Zero-width at end
                 while (preg_match("~^&nbsp;(.+)$~u", $this->get($param), $matches)) {
                     if (!$this->set($param, mb_trim($matches[1], " \t\n\r\0\x0B"))) {
                         return;

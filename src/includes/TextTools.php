@@ -15,12 +15,28 @@ const DOI_BAD_ENDS2 = ['/abstract', '/full', '/pdf', '/epdf', '/asset/', '/summa
 
 // ============================================= String/Text functions ======================================
 
+/**
+ * Remove the zero-width characters that CS1 reports as invisible characters.
+ * https://en.wikipedia.org/wiki/Help:CS1_errors#invisible_char
+ *
+ * They are deleted, never replaced by a space: in scripts such as Khmer and Thai, U+200B marks a
+ * word boundary that must not become visible.
+ */
+function remove_zero_width_characters(string $value): string {
+    $value = safe_preg_replace('~\x{200B}~u', '', $value); // Zero-width space
+    // CS1 accepts zero-width joiners in text with Indic, Sinhala, or Myanmar characters, where they change letter shapes.
+    // Arabic script also uses them that way, so keep those too, even though CS1 does not.
+    if (preg_match('~[\x{0900}-\x{0DFF}\x{1000}-\x{109F}\x{A8E0}-\x{A8FF}\x{A9E0}-\x{A9FF}\x{AA60}-\x{AA7F}\p{Arabic}]~u', $value) === 1) {
+        return $value;
+    }
+    // Zero-width joiners also build emoji sequences, in which a symbol follows the joiner.
+    return safe_preg_replace('~\x{200D}(?![\p{So}\x{2194}\x{2195}])~u', '', $value);
+}
+
 /** Keep response validation and Template::add_if_new() in sync. */
 function normalize_metadata_value(string $value): string {
-    // U+200B can mark a word boundary in Thai and must remain invisible.
     $value = safe_preg_replace('~[\x{2000}-\x{200A}\x{00A0}\x{202F}\x{205F}\x{3000}]~u', ' ', $value); // Non-standard spaces
-    $value = safe_preg_replace("~^\xE2\x80\x8B~", " ", $value); // Zero-width at start
-    $value = safe_preg_replace("~\xE2\x80\x8B$~", " ", $value); // Zero-width at end
+    $value = remove_zero_width_characters($value);
     $value = safe_preg_replace('~[\t\n\r\0\x0B]~u', ' ', $value); // tabs, linefeeds, null bytes
     $value = safe_preg_replace('~  +~u', ' ', $value); // multiple spaces
     $value = safe_preg_replace('~&#124;$~u', ' ', $value); // Ends with pipe

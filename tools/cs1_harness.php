@@ -495,6 +495,13 @@ function check_citation(Template $template): array {
         $violations[] = 'redundant-locator: CS1 "More than one of |page=, |p=, |pp=, and |pages= specified"';
     }
 
+    // R28: zero-width spaces are invisible characters (Help:CS1 errors#invisible_char).
+    foreach (TEXT_PARAMS as $param) {
+        if ($template->has($param) && mb_strpos($template->get($param), "\u{200B}") !== false) {
+            $violations[] = "zero-width-space-in-$param: CS1 \"zero width space character in |$param=\"";
+        }
+    }
+
     return $violations;
 }
 
@@ -615,6 +622,7 @@ function build_matrix(): array {
         ['GAP generic name in input survives tidy', '{{cite journal |title=X |journal=J |last1=CNN}}', 'gap'],
         ['Bare hostname with path gets a URL scheme', '{{cite web |url=example.test/Paper?q=1#Figure |title=X}}', 'pass'],
         ['Bare hostname gets a URL scheme', '{{cite web |url=example.com |title=X}}', 'pass'],
+        ['Zero-width spaces inside a title are removed', "{{cite web |url=https://example.com |title=សេចក្តីជូនដំណឹង\u{200B} លេខ\u{200B}នៃការ |language=km}}", 'pass'],
     ];
 }
 

@@ -372,13 +372,48 @@ final class EncodingBoundaryTest extends testBaseClass {
 
     public function testThaiZeroWidthWordBoundaryIsNotMadeVisible(): void {
         $title = "ภาษาไทย\u{200B}ทดสอบ";
+        $expected = 'ภาษาไทยทดสอบ';
         $this->assertSame($title, wikify_external_text($title));
-        $template = $this->make_citation('{{cite book|title=' . $title . '|author=王小明|date=2024}}');
-        $template->tidy_parameter('title');
-        $this->assertSame($title, $template->get('title'));
+        foreach ([$title, 'ภาษาไทย&#8203;ทดสอบ'] as $existing) {
+            $template = $this->make_citation('{{cite book|title=' . $existing . '|author=王小明|date=2024}}');
+            $template->tidy_parameter('title');
+            $this->assertSame($expected, $template->get('title'));
+        }
         $new_template = $this->make_citation('{{cite book|date=2024}}');
         $this->assertTrue($new_template->add_if_new('title', $title));
-        $this->assertSame($title, $new_template->get('title'));
+        $this->assertSame($expected, $new_template->get('title'));
+    }
+
+    public function testReportedKhmerTitleLosesZeroWidthSpaces(): void {
+        $template = $this->make_citation("{{cite web|title=សេចក្តីជូនដំណឹង\u{200B} លេខ\u{200B} ០១៣\u{200B} គ.ជ.ប|url=https://www.nec.gov.kh/khmer/content/9528|language=km}}");
+        $template->tidy_parameter('title');
+        $this->assertSame('សេចក្តីជូនដំណឹង លេខ ០១៣ គ.ជ.ប', $template->get('title'));
+    }
+
+    public function testZeroWidthCharactersAreRemovedFromOtherTextButNotUrls(): void {
+        $url = "https://example.com/a\u{200B}b";
+        $template = $this->make_citation("{{cite web|title=Example|quote=One\u{200B}two|script-title=th:ภาษา\u{200B}ไทย|url=" . $url . '}}');
+        foreach (['quote', 'script-title', 'url'] as $param) {
+            $template->tidy_parameter($param);
+        }
+        $this->assertSame('Onetwo', $template->get('quote'));
+        $this->assertSame('th:ภาษาไทย', $template->get('script-title'));
+        $this->assertSame($url, $template->get('url'));
+    }
+
+    public function testZeroWidthJoinerIsKeptOnlyWhereItIsMeaningful(): void {
+        $this->assertSame('Example title', remove_zero_width_characters("Exam\u{200D}ple title\u{200D}"));
+        $this->assertSame('ភាសាខ្មែរ', remove_zero_width_characters("ភាសា\u{200D}ខ្មែរ"));
+        $meaningful = [
+            'Malayalam' => "പ്രോട്ടീന്\u{200D} ഘടനയുടെ",
+            'Sinhala' => "ශ්\u{200D}රී ලංකා",
+            'Persian' => "ه\u{200D} ش",
+            'family emoji' => "👨\u{200D}👩\u{200D}👧",
+            'emoji with a gender sign' => "🏃\u{200D}♀️",
+        ];
+        foreach ($meaningful as $label => $text) {
+            $this->assertSame($text, remove_zero_width_characters($text), $label);
+        }
     }
 
     public function testMbStrrevHonorsExplicitEncoding(): void {
