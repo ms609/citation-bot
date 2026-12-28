@@ -403,17 +403,30 @@ final class EncodingBoundaryTest extends testBaseClass {
 
     public function testZeroWidthJoinerIsKeptOnlyWhereItIsMeaningful(): void {
         $this->assertSame('Example title', remove_zero_width_characters("Exam\u{200D}ple title\u{200D}"));
-        $this->assertSame('ភាសាខ្មែរ', remove_zero_width_characters("ភាសា\u{200D}ខ្មែរ"));
+        // Pure Khmer: ZWJ must be kept (script range now includes U+1780-U+17FF).
+        $this->assertSame("ភាសា\u{200D}ខ្មែរ", remove_zero_width_characters("ភាសា\u{200D}ខ្មែរ"));
         $meaningful = [
             'Malayalam' => "പ്രോട്ടീന്\u{200D} ഘടനയുടെ",
             'Sinhala' => "ශ්\u{200D}රී ලංකා",
-            'Persian' => "ه\u{200D} ش",
             'family emoji' => "👨\u{200D}👩\u{200D}👧",
             'emoji with a gender sign' => "🏃\u{200D}♀️",
+            'emoji with skin tone' => "👍\u{200D}\u{1F3FB}",
         ];
         foreach ($meaningful as $label => $text) {
             $this->assertSame($text, remove_zero_width_characters($text), $label);
         }
+
+        // Arabic / Persian ZWJ is not exempted by CS1, so the bot removes it
+        // (clearing the invisible-character error).  Previously the PR kept it.
+        $this->assertSame('ه ش', remove_zero_width_characters("ه\u{200D} ش"), 'Persian ZWJ is stripped');
+        $this->assertSame('العربية', remove_zero_width_characters("العرب\u{200D}ية"), 'Arabic ZWJ is stripped');
+    }
+
+    public function testHtmlEntityFormsOfZeroWidthCharactersAreRemoved(): void {
+        $this->assertSame('Onetwo', remove_zero_width_characters('One&#8203;two'));
+        $this->assertSame('Onetwo', remove_zero_width_characters('One&#x200B;two'));
+        $this->assertSame('Example', remove_zero_width_characters('Exam&#8205;ple'));
+        $this->assertSame('Example', remove_zero_width_characters('Exam&#x200D;ple'));
     }
 
     public function testMbStrrevHonorsExplicitEncoding(): void {
