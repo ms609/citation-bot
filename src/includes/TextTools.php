@@ -15,12 +15,57 @@ const DOI_BAD_ENDS2 = ['/abstract', '/full', '/pdf', '/epdf', '/asset/', '/summa
 
 // ============================================= String/Text functions ======================================
 
+/**
+ * Remove the zero-width characters that CS1 reports as invisible characters.
+ * https://en.wikipedia.org/wiki/Help:CS1_errors#invisible_char
+ *
+ * They are deleted, never replaced by a space: in scripts such as Khmer and Thai, U+200B marks a
+ * word boundary that must not become visible.
+ *
+ * U+200D (ZWJ) is kept only when CS1 would also keep it:
+ *   - the value contains characters from the Indic / Myanmar / Khmer / Thai / Lao ranges
+ *     that Module:Citation/CS1 treats as legitimate ZWJ contexts, or
+ *   - the ZWJ is part of an emoji ZWJ sequence (followed by an emoji base, modifier or
+ *     variation selector).
+ * All other ZWJs (including those in Arabic script) are removed so the CS1 error is cleared.
+ */
+function remove_zero_width_characters(string $value): string {
+    // Always delete zero-width space (U+200B) and its common HTML-entity forms.
+    $value = safe_preg_replace('~\x{200B}~u', '', $value);
+    $value = safe_preg_replace('~&#(?:8203|x200[Bb]);~u', '', $value);
+
+    // Ranges that CS1 (and this function) treat as legitimate contexts for ZWJ.
+    // Based on Module:Citation/CS1/Configuration indic_script plus Khmer / Thai / Lao,
+    // which appear in the motivating report and in real citations.
+    //   Devanagari-Sinhala          U+0900-U+0DFF
+    //   Myanmar                     U+1000-U+109F
+    //   Myanmar Extended-A/B        U+A9E0-U+A9FF, U+AA60-U+AA7F
+    //   Devanagari Extended         U+A8E0-U+A8FF
+    //   Khmer                       U+1780-U+17FF
+    //   Thai                        U+0E00-U+0E7F
+    //   Lao                         U+0E80-U+0EFF
+    static $script_zwj_ok = '~[\x{0900}-\x{0DFF}\x{0E00}-\x{0EFF}\x{1000}-\x{109F}\x{1780}-\x{17FF}\x{A8E0}-\x{A8FF}\x{A9E0}-\x{A9FF}\x{AA60}-\x{AA7F}]~u';
+
+    if (preg_match($script_zwj_ok, $value) === 1) {
+        return $value;
+    }
+
+    // Keep ZWJ that begins an emoji sequence.  After a ZWJ we accept:
+    //   - any Symbol (So) - covers most emoji bases
+    //   - Emoji Modifier / Emoji Modifier Base / Variation Selector ranges
+    //   - the two directional arrows historically used in some sequences
+    // Everything else is treated as a stray joiner and deleted.
+    $value = safe_preg_replace('~\x{200D}(?![\p{So}\x{1F3FB}-\x{1F3FF}\x{FE00}-\x{FE0F}\x{2194}\x{2195}])~u', '', $value);
+    // Also strip the HTML-entity form of ZWJ when it is not part of a kept sequence.
+    $value = safe_preg_replace('~&#(?:8205|x200[Dd]);~u', '', $value);
+
+    return $value;
+}
+
 /** Keep response validation and Template::add_if_new() in sync. */
 function normalize_metadata_value(string $value): string {
-    // U+200B can mark a word boundary in Thai and must remain invisible.
     $value = safe_preg_replace('~[\x{2000}-\x{200A}\x{00A0}\x{202F}\x{205F}\x{3000}]~u', ' ', $value); // Non-standard spaces
-    $value = safe_preg_replace("~^\xE2\x80\x8B~", " ", $value); // Zero-width at start
-    $value = safe_preg_replace("~\xE2\x80\x8B$~", " ", $value); // Zero-width at end
+    $value = remove_zero_width_characters($value);
     $value = safe_preg_replace('~[\t\n\r\0\x0B]~u', ' ', $value); // tabs, linefeeds, null bytes
     $value = safe_preg_replace('~  +~u', ' ', $value); // multiple spaces
     $value = safe_preg_replace('~&#124;$~u', ' ', $value); // Ends with pipe
