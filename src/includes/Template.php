@@ -6285,6 +6285,12 @@ final class Template
                 case 'doi-inactive-date':
                     if ($this->blank('doi')) {
                         $this->forget($param);
+                        return;
+                    }
+                    $existing = strtotime($this->get($param));
+                    $refresh_cutoff = strtotime('2026-12-01');
+                    if ($existing === false || $existing < $refresh_cutoff) {
+                        return $this->set($param_name, self::localize_dates(time()));
                     }
                     return;
 
