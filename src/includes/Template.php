@@ -6290,7 +6290,7 @@ final class Template
                     $existing = strtotime($this->get($param));
                     $refresh_cutoff = strtotime('2026-12-01');
                     if ($existing === false || $existing < $refresh_cutoff) {
-                        $this->set($param_name, self::localize_dates(time()));
+                        $this->set($param, self::localize_dates(time()));
                     }
                     return;
 
