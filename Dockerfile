@@ -40,7 +40,7 @@ RUN --mount=type=bind,from=ghcr.io/php/pie:1.6.1-bin,source=/pie,target=/usr/loc
         libcurl4-openssl-dev libonig-dev libxml2-dev \
         git zip unzip; \
     set --; \
-    for extension in curl mbstring xml pcntl; do \
+    for extension in curl mbstring dom simplexml xml pcntl; do \
         if ! php -r 'exit(extension_loaded($argv[1]) ? 0 : 1);' "$extension"; then \
             set -- "$@" "$extension"; \
         fi; \
@@ -70,7 +70,7 @@ RUN --mount=type=bind,from=ghcr.io/php/pie:1.6.1-bin,source=/pie,target=/usr/loc
     apt-get purge -y --auto-remove -o APT::AutoRemove::RecommendsImportant=false; \
     apt-get clean; \
     rm -rf /var/lib/apt/lists/*; \
-    php -r 'if (PHP_MAJOR_VERSION !== 8 || PHP_MINOR_VERSION !== 6) { exit(1); } foreach (["curl", "mbstring", "xml", "pcntl", "xdebug"] as $ext) { if (!extension_loaded($ext)) { fwrite(STDERR, "Missing extension: $ext\n"); exit(1); } } if (!in_array("coverage", xdebug_info("mode"), true) || !in_array("debug", xdebug_info("mode"), true)) { exit(1); }'; \
+    php -r 'if (PHP_MAJOR_VERSION !== 8 || PHP_MINOR_VERSION !== 6) { exit(1); } foreach (["curl", "dom", "filter", "iconv", "libxml", "mbstring", "session", "simplexml", "tokenizer", "xml", "pcntl", "xdebug"] as $ext) { if (!extension_loaded($ext)) { fwrite(STDERR, "Missing extension: $ext\n"); exit(1); } } if (!in_array("coverage", xdebug_info("mode"), true) || !in_array("debug", xdebug_info("mode"), true)) { exit(1); }'; \
     php --ri xdebug; \
     COMPOSER_ALLOW_SUPERUSER=1 composer --version
 

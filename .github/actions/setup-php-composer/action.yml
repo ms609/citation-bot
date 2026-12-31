@@ -32,7 +32,7 @@ runs:
       with:
         php-version: ${{ inputs.php-version }}
         coverage: ${{ inputs.coverage }}
-        extensions: ${{ inputs.extensions }}
+        extensions: curl, dom, filter, iconv, libxml, mbstring, session, simplexml, tokenizer${{ inputs.extensions && format(', {0}', inputs.extensions) || '' }}
         ini-values: ${{ inputs.ini-values }}
 
     - name: Cache Composer dependencies
@@ -49,3 +49,7 @@ runs:
     - name: Install dependencies
       shell: bash
       run: composer install --no-interaction --no-progress --prefer-dist
+
+    - name: Check installed PHP extensions
+      shell: bash
+      run: composer check-platform-reqs
