@@ -1251,24 +1251,61 @@ final class TemplatePart4Test extends testBaseClass {
     public function testAddBrokenDateFormatsDateInDefaultStyle(): void {
         $text = "{{cite journal|doi=10.1000/date-format-fixture}}";
         $template = $this->make_citation($text);
-        $this->assertTrue($template->add_if_new('doi-broken-date', '1 DEC 2019'));
-        $this->assertSame('1 December 2019', $template->get2('doi-broken-date'));
+        $yesterday = time() - 86400;
+        $this->assertTrue($template->add_if_new('doi-broken-date', mb_strtoupper(date('j M Y', $yesterday))));
+        $this->assertSame(date('j F Y', $yesterday), $template->get2('doi-broken-date'));
     }
 
     public function testAddBrokenDateFormatsDateInMdyStyle(): void {
         $text = "{{cite journal|doi=10.1000/date-format-fixture}}";
         $template = $this->make_citation($text);
         Template::$date_style = DateStyle::DATES_MDY;
-        $this->assertTrue($template->add_if_new('doi-broken-date', '1 DEC 2019'));
-        $this->assertSame('December 1, 2019', $template->get2('doi-broken-date'));
+        $yesterday = time() - 86400;
+        $this->assertTrue($template->add_if_new('doi-broken-date', mb_strtoupper(date('j M Y', $yesterday))));
+        $this->assertSame(date('F j, Y', $yesterday), $template->get2('doi-broken-date'));
     }
 
     public function testAddBrokenDateFormatsDateInDmyStyle(): void {
         $text = "{{cite journal|doi=10.1000/date-format-fixture}}";
         $template = $this->make_citation($text);
         Template::$date_style = DateStyle::DATES_DMY;
-        $this->assertTrue($template->add_if_new('doi-broken-date', '1 DEC 2019'));
-        $this->assertSame('1 December 2019', $template->get2('doi-broken-date'));
+        $yesterday = time() - 86400;
+        $this->assertTrue($template->add_if_new('doi-broken-date', mb_strtoupper(date('j M Y', $yesterday))));
+        $this->assertSame(date('j F Y', $yesterday), $template->get2('doi-broken-date'));
+    }
+
+    public function testAddBrokenDateFormatsDateInIsoStyle(): void {
+        $text = "{{cite journal|doi=10.1000/date-format-fixture}}";
+        $template = $this->make_citation($text);
+        Template::$date_style = DateStyle::DATES_ISO;
+        $yesterday = time() - 86400;
+        $this->assertTrue($template->add_if_new('doi-broken-date', mb_strtoupper(date('j M Y', $yesterday))));
+        $this->assertSame(date('Y-m-d', $yesterday), $template->get2('doi-broken-date'));
+    }
+
+    public function testTidyBrokenDateRefreshesStaleOrInvalidDate(): void {
+        foreach (['2026-11-30', 'not a date'] as $value) {
+            $template = $this->make_citation('{{cite journal|doi=10.1000/date-format-fixture|doi-broken-date=' . $value . '}}');
+            $before = date('j F Y');
+            $template->tidy_parameter('doi-broken-date');
+            // Accept either day if the test happens to cross midnight.
+            $this->assertContains($template->get2('doi-broken-date'), [$before, date('j F Y')]);
+            $this->assertSame('10.1000/date-format-fixture', $template->get2('doi'));
+        }
+    }
+
+    public function testTidyBrokenDateKeepsCutoffAndNewerDates(): void {
+        foreach (['2026-12-01', '2026-12-02'] as $value) {
+            $template = $this->make_citation('{{cite journal|doi=10.1000/date-format-fixture|doi-broken-date=' . $value . '}}');
+            $template->tidy_parameter('doi-broken-date');
+            $this->assertSame($value, $template->get2('doi-broken-date'));
+        }
+    }
+
+    public function testTidyBrokenDateRemovesDateWithoutDoi(): void {
+        $template = $this->make_citation('{{cite journal|doi-broken-date=2026-11-30}}');
+        $template->tidy_parameter('doi-broken-date');
+        $this->assertNull($template->get2('doi-broken-date'));
     }
 
     public function testNotBrokenDOI(): void {
