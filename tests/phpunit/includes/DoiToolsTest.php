@@ -6,6 +6,19 @@ use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
 
 final class DoiToolsTest extends testBaseClass {
 
+    public function testBadForefrontDoiMatchingIsCaseInsensitiveAndExact(): void {
+        $this->assertTrue(doi_is_bad('10.1377/forefront'));
+        $this->assertTrue(doi_is_bad('10.1377/FOREFRONT'));
+        $this->assertFalse(doi_is_bad('10.1377/forefront.example'));
+    }
+
+    public function testBadOxfordAuthorityDoiMatchingIncludesPrefix(): void {
+        $this->assertTrue(doi_is_bad('10.1093/oi/authority'));
+        $this->assertTrue(doi_is_bad('10.1093/oi/authority.123'));
+        $this->assertTrue(doi_is_bad('10.1093/OI/AUTHORITY.123'));
+        $this->assertFalse(doi_is_bad('10.1093/oi/author'));
+    }
+
     public function testExtractDoi(): void {
         new TestPage(); // Fill page name with test name for debugging
         $this->assertSame('10.1111/j.1475-4983.2012.01203.x', extract_doi('http://onlinelibrary.wiley.com/doi/10.1111/j.1475-4983.2012.01203.x/full')[1]);
