@@ -964,17 +964,14 @@ class Page {
     }
 
     /**
-     * @param class-string<Template|WikiThings> $class
+     * @param class-string<Template|Comment|Nowiki|Chemistry|Mathematics|Musicscores|Preformated|SyntaxHighlight|SourceCode|SingleBracket|TripleBracket> $class
      * @return array<WikiThings|Template>
      */
     public function extract_object(string $class): array {
         $i = 0;
         $text = $this->text;
-        /** @var array<string> $regexp_in */
         $regexp_in = $class::REGEXP;
-        /** @var string $placeholder_text */
         $placeholder_text = $class::PLACEHOLDER_TEXT;
-        /** @var bool $treat_identical_separately */
         $treat_identical_separately = $class::TREAT_IDENTICAL_SEPARATELY;
         /** @var array<WikiThings|Template> $objects */
         $objects = [];
