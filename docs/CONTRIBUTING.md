@@ -2,6 +2,15 @@
 
 Thanks for contributing to the maintenance of Citation Bot.
 
+## PHP extensions
+
+Composer checks for curl, dom, filter, iconv, libxml, mbstring, session and SimpleXML.
+Development installs also require tokenizer for source checks.
+Run `composer check-platform-reqs` after installing dependencies.
+
+Native intl is optional. Symfony supplies Unicode normalization when intl is unavailable.
+Install POSIX for filesystem ownership checks and the Citoid cleanup and shared-lock tools.
+
 ## Testing
 
 We use PHPUnit to test code; please write test case examples for new code you create. It is helpful if each test case example describes the specific function that it is trying to test.

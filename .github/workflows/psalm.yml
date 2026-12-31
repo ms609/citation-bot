@@ -45,9 +45,20 @@ jobs:
       uses: $/.github/actions/setup-php-composer
       with:
         php-version: '8.4'
+        extensions: ':intl'
         cache-key: ${{ runner.os }}-composer-${{ hashFiles('**/composer.lock') }}
         restore-keys: |
           ${{ runner.os }}-composer-
+
+    - name: Verify NFC normalization without native intl
+      run: |
+        php -r '
+          require "vendor/autoload.php";
+          require "src/includes/WikiUnicode.php";
+          if (extension_loaded("intl") || wiki_output_nfc("e\u{0301}") !== "\u{00E9}") {
+              exit(1);
+          }
+        '
 
     - name: PHP psalm
       run: composer run psalm
