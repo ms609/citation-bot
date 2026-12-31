@@ -78,10 +78,12 @@ final class DoiReliabilityTest extends testBaseClass {
         $query = $bare_status === true ? '?x' : '?searchtext=internet+in+china&searchuri=/action/dobasicsearch?query=internet+in+china&seq=6';
         $doi = $bare . $query . $comment;
         $chapter_url = 'https://www.jstor.org/stable/' . $bare;
+        // Keep the fixture recent so this test exercises JSTOR cleanup, not DOI date refresh.
+        $broken_date = date('F j, Y', time() - 86400);
         $text = '{{Citation |last1=Tkacheva |first1=Olesya |chapter=The Internet in China: Threatened Tool of Expression and Mobilization' .
             ' |date=2013 |title=Internet Freedom and Political Space |pages=93–118 |chapter-url=' . $chapter_url .
             ' |publisher=RAND Corporation |isbn=978-0-8330-8063-9 |doi=' . $doi .
-            ' |doi-broken-date=June 20, 2026 |doi-access=free |jstor=' . $jstor . '}}';
+            ' |doi-broken-date=' . $broken_date . ' |doi-access=free |jstor=' . $jstor . '}}';
         $this->with_function_stubs([
             'doi_works' => static fn (string $identifier): ?bool => match ($identifier) {
                 $doi => $full_status,
@@ -89,11 +91,11 @@ final class DoiReliabilityTest extends testBaseClass {
                 default => false,
             },
             'doi_active' => false,
-        ], function () use ($text, $doi, $chapter_url, $jstor, $remove): void {
+        ], function () use ($text, $doi, $chapter_url, $jstor, $remove, $broken_date): void {
             $template = $this->make_citation($text);
             $template->final_tidy();
             $this->assertSame($remove ? null : $doi, $template->get2('doi'));
-            $this->assertSame($remove ? null : 'June 20, 2026', $template->get2('doi-broken-date'));
+            $this->assertSame($remove ? null : $broken_date, $template->get2('doi-broken-date'));
             $this->assertSame($remove ? null : 'free', $template->get2('doi-access'));
             $this->assertSame($jstor, $template->get2('jstor'));
             $this->assertSame($chapter_url, $template->get2('chapter-url'));
