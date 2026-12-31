@@ -211,9 +211,11 @@ final class RequestSecurityTest extends PHPUnit\Framework\TestCase {
         $this->assertNotFalse($forms);
         $this->assertCount(1, $forms);
         $posted_form = $forms->item(0);
-        $this->assertInstanceOf(DOMElement::class, $posted_form);
-        '@phan-var DOMElement $posted_form';
-        $this->assertSame($action, $posted_form->getAttribute('action'));
+        if ($posted_form instanceof DOMElement) {
+            $this->assertSame($action, $posted_form->getAttribute('action'));
+        } else {
+            $this->fail('Expected the confirmation form to be a DOMElement');
+        }
 
         $inputs = $xpath->query('//form[@method="post"]//input[@type="hidden"]');
         $this->assertNotFalse($inputs);
