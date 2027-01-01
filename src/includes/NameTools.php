@@ -383,14 +383,14 @@ function format_author(string $author): string {
     }
     [$author, $junior] = junior_test($author);
     // Google and Zotero sometimes have these (sir) and just sir
-    $author = preg_replace("~ ?\((?i)sir(?-i)\.?\)~", "", $author);
-    $author = preg_replace("~^( ?sir )~", "", $author);
-    $author = preg_replace("~^(, sir )~", ", ", $author);
+    $author = safe_preg_replace("~ ?\((?i)sir(?-i)\.?\)~", "", $author);
+    $author = safe_preg_replace("~^( ?sir )~", "", $author);
+    $author = safe_preg_replace("~^(, sir )~", ", ", $author);
 
     $ends_with_period = (mb_substr(mb_trim($author), -1) === ".");
 
-    $author = preg_replace("~(^[;,.\s]+|[;,.\s]+$)~", "", mb_trim($author)); //Housekeeping
-    $author = preg_replace("~^[aA]nd ~", "", mb_trim($author)); // Just in case it has been split from a Smith; Jones; and Western
+    $author = safe_preg_replace("~(^[;,.\s]+|[;,.\s]+$)~", "", mb_trim($author)); //Housekeeping
+    $author = safe_preg_replace("~^[aA]nd ~", "", mb_trim($author)); // Just in case it has been split from a Smith; Jones; and Western
     if ($author === "") {
             return "";
     }

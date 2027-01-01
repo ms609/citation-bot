@@ -1456,9 +1456,9 @@ final class Template
                 $value = mb_trim($value);
                 if (mb_stripos($value, '# # # CITATION_BOT_PLACEHOLDER_COMMENT') !== false) {
                     // Regex failure paranoia
-                    $value = mb_trim(preg_replace('~^# # # CITATION_BOT_PLACEHOLDER_COMMENT \d+ # # #~i', '', $value));
-                    $value = mb_trim(preg_replace('~# # # CITATION_BOT_PLACEHOLDER_COMMENT \d+ # # #$~i', '', $value));
-                    $value = mb_trim(preg_replace('~# # # CITATION_BOT_PLACEHOLDER_COMMENT \d+ # # #~i', '', $value));
+                    $value = mb_trim(safe_preg_replace('~^# # # CITATION_BOT_PLACEHOLDER_COMMENT \d+ # # #~i', '', $value));
+                    $value = mb_trim(safe_preg_replace('~# # # CITATION_BOT_PLACEHOLDER_COMMENT \d+ # # #$~i', '', $value));
+                    $value = mb_trim(safe_preg_replace('~# # # CITATION_BOT_PLACEHOLDER_COMMENT \d+ # # #~i', '', $value));
                 }
                 $value = mb_trim($value);
                 if ($value !== '') {
@@ -4545,10 +4545,10 @@ final class Template
                     continue;
                 }
 
-                $p->param = preg_replace('~author(\d+)-(la|fir)st~', "$2st$1", $p->param);
-                $p->param = preg_replace('~surname\-?_?(\d+)~', "last$1", $p->param);
-                $p->param = preg_replace('~(?:forename|initials?)\-?_?(\d+)~', "first$1", $p->param);
-                $p->param = preg_replace('~[\r\n]+~u', ' ', $p->param); // Have to be unicode safe
+                $p->param = safe_preg_replace('~author(\d+)-(la|fir)st~', "$2st$1", $p->param);
+                $p->param = safe_preg_replace('~surname\-?_?(\d+)~', "last$1", $p->param);
+                $p->param = safe_preg_replace('~(?:forename|initials?)\-?_?(\d+)~', "first$1", $p->param);
+                $p->param = safe_preg_replace('~[\r\n]+~u', ' ', $p->param); // Have to be unicode safe
 
                 // Remove unsupported open-access parameter per bug report
                 if ($p->param === 'open-access') {
@@ -6553,8 +6553,13 @@ final class Template
                         !preg_match('~^(?:the |)(?:publications|publication|journal|transactions|letters|annals|bulletin|reports|history) of the ~i', $periodical) &&
                         !preg_match('~(magazin für |magazin fur |magazine for |section )~iu', $periodical)
                     ) {
-                        $this->set($param, preg_replace(REGEXP_PLAIN_WIKILINK, "$1", $periodical));
-                        $this->set($param, preg_replace(REGEXP_PIPED_WIKILINK, "$2", $this->get($param)));
+                        $unlinked = preg_replace(REGEXP_PLAIN_WIKILINK, "$1", $periodical);
+                        if ($unlinked !== null) {
+                            $unlinked = preg_replace(REGEXP_PIPED_WIKILINK, "$2", $unlinked);
+                            if ($unlinked !== null) {
+                                $this->set($param, $unlinked);
+                            }
+                        }
                     }
                     $periodical = mb_trim($this->get($param));
                     if (mb_substr($periodical, 0, 1) !== "[" && mb_substr($periodical, -1) !== "]") {
@@ -7388,10 +7393,13 @@ final class Template
                         mb_substr_count($title, ']]') !== 1
                     ) {
                         if (mb_stripos($title, 'reviewed work') === false) {
-                            $title = preg_replace(REGEXP_PLAIN_WIKILINK, "$1", $title); // Convert [[X]] wikilinks into X
-                            $title = preg_replace(REGEXP_PIPED_WIKILINK, "$2", $title); // Convert [[Y|X]] wikilinks into X
-                            $title = preg_replace("~\[\[~", "", $title); // Remove any extra [[ or ]] that should not be there
-                            $title = preg_replace("~\]\]~", "", $title);
+                            $unlinked = preg_replace(REGEXP_PLAIN_WIKILINK, "$1", $title);
+                            if ($unlinked !== null) {
+                                $unlinked = preg_replace(REGEXP_PIPED_WIKILINK, "$2", $unlinked);
+                                if ($unlinked !== null) {
+                                    $title = str_replace(['[[', ']]'], '', $unlinked);
+                                }
+                            }
                         }
                     } elseif (mb_strpos($title, '{{!}}') === false) {
                         // Convert a single link to a title-link
@@ -8005,10 +8013,13 @@ final class Template
                         }
                     }
                     if (!preg_match("~^[\p{L}\p{M} ]+\-~u", $value) && preg_match(REGEXP_TO_EN_DASH, $value) && can_safely_modify_dashes($value) && $pmatch[1] !== 'page') {
-                        $this->mod_dashes = true;
-                        report_modification("Upgrading to en-dash in " . echoable($param) . " parameter");
-                        $value = preg_replace(REGEXP_TO_EN_DASH, REGEXP_EN_DASH, $value);
-                        $this->set($param, $value);
+                        $dashed = preg_replace(REGEXP_TO_EN_DASH, REGEXP_EN_DASH, $value);
+                        if ($dashed !== null && $dashed !== $value) {
+                            $this->mod_dashes = true;
+                            report_modification("Upgrading to en-dash in " . echoable($param) . " parameter");
+                            $value = $dashed;
+                            $this->set($param, $value);
+                        }
                     }
                     if (
                         mb_substr_count($value, "–") === 1 && // Exactly one EN_DASH.
@@ -9073,6 +9084,9 @@ final class Template
                     // Have to deal with 0 !== false
                     // remove 'et al' from the parameter value if present
                     $val_base = preg_replace("~,?\s*'*et al['.]*~", '', $this->get($param));
+                    if ($val_base === null) {
+                        continue;
+                    }
                     if ($author_cardinality === 1) {
                         // then we (probably) have a list of authors joined by commas in our first parameter
                         if (under_two_authors($val_base)) {
