@@ -1251,8 +1251,6 @@ function doi_is_bad (string $doi): bool {
         $doi === '10.1093/logcom' || // over-truncated
         $doi === '10.1111/bjep' || // over-truncated
         $doi === '10.1146/annurev' || // over-truncated
-        $doi === '10.1093/oi/authority' || // over-truncated
-        $doi === '10.1377/forefront' || // over-truncated
         $doi === '10.3905/jpm' || // over-truncated
         mb_strpos($doi, '10.0000/') === 0 || // just urls that look like DOIs
         mb_strpos($doi, '10.5779/hypothesis') === 0 || // SPAM took over
