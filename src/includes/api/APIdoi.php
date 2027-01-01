@@ -2341,7 +2341,7 @@ function process_doi_json(Template $template, string $doi, array $json): void {
 
     /** @param mixed $data */
     $try_to_add_it = static function (string $name, $data) use($template, $doi, $type, $title): void {
-        if ($name === 'journal' && $template->researchgate_source_field() !== '') {
+        if ($name === 'journal' && $template->access_provider_source_field() !== '') {
             if (!in_array($type, ['article-journal', 'journal-article'], true) ||
                 !doi_metadata_identifiers_match($template->get_without_comments_and_placeholders('doi'), $doi) ||
                 ($template->has('title') && is_string($title) && !titles_are_similar($template->get('title'), $title))) {

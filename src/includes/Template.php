@@ -31,6 +31,11 @@ final class Template
     private const array PRESSREADER_HOST_ALIASES = [
         'www.pressreader.com', 'pressreader.com', 'pressreader.com (archived)', 'www.pressreader.com/',
     ];
+    /** Names of access providers that are not journals, keyed by the DOI prefix of their own publications */
+    private const array ACCESS_PROVIDER_LABELS = [
+        '10.13140/' => '~\A(?:www\.)?research[\h_]*gate(?:\.net)?\z~iu',
+        '10.20935/' => '~\A(?:www\.)?academia(?:[\h_]*\.?[\h_]*edu)?\z~iu',
+    ];
     private const array BOOK_PERIODICAL_FIELDS_WITHOUT_MAPPING = [
         'magazine', 'newspaper',
         'script-journal', 'script-magazine', 'script-newspaper', 'script-periodical', 'script-website', 'script-work',
@@ -954,7 +959,7 @@ final class Template
     }
 
     public function incomplete(): bool {
-        if ($this->researchgate_source_field() !== '') {
+        if ($this->access_provider_source_field() !== '') {
             return true;
         }
         // FYI: some references will never be considered complete
@@ -2330,14 +2335,18 @@ final class Template
                         $param_name = 'website';
                     }
                 }
-                $journal_with_external_doi = $param_name === 'journal' && $this->has_non_researchgate_doi();
-                if ($journal_with_external_doi && self::is_researchgate_label($value)) {
+                $has_doi_metadata = in_array($api, ['crossref', 'dx'], true);
+                // A DOI record that names its journal "Academia" describes a real journal of that name.
+                $is_journal_named_academia = $has_doi_metadata && mb_strtolower(mb_trim($value)) === 'academia';
+                if ($param_name === 'journal' && !$is_journal_named_academia && $this->is_access_provider_with_external_doi($value)) {
                     return false;
                 }
                 $source_field = '';
-                if ($journal_with_external_doi && in_array($api, ['crossref', 'dx'], true)) {
-                    $source_field = $this->researchgate_source_field();
-                    if ($source_field === '' && self::is_researchgate_label($this->get('website'))) {
+                if ($param_name === 'journal' && $has_doi_metadata) {
+                    if (!$is_journal_named_academia) {
+                        $source_field = $this->access_provider_source_field();
+                    }
+                    if ($source_field === '' && $this->is_access_provider_with_external_doi($this->get('website'))) {
                         return false;
                     }
                 }
@@ -5264,7 +5273,7 @@ final class Template
                 str_equivalent($container, $this->get('title')) ||
                 str_equivalent($container, $this->get('series')) ||
                 string_is_book_series($container) ||
-                (self::is_researchgate_label($container) && $this->has_non_researchgate_doi()) ||
+                $this->is_access_provider_with_external_doi($container) ||
                 in_array($name, ['undefined', 'semantic scholar', ...BAD_WORK_NAMES, ...ARE_MAGAZINES, ...ARE_NEWSPAPERS, ...ARE_WORKS], true) ||
                 preg_match('~^(?:https?://|www\.)|^(?:[a-z0-9-]+\.)+(?:com|org|net|gov|edu)$~i', $container)
             ) {
@@ -5285,28 +5294,41 @@ final class Template
         return $has_container || $has_script_container;
     }
 
-    private static function is_researchgate_label(string $value): bool {
+    /** The DOI prefix that an access provider registers itself, or an empty string for any other container. */
+    private static function access_provider_doi_prefix(string $value): string {
         if ($value === '' || str_contains($value, 'CITATION_BOT_PLACEHOLDER')) {
-            return false;
+            return '';
         }
-        $pattern = '~\A(?:www\.)?research[\h_]*gate(?:\.net)?\z~iu';
-        if (preg_match(REGEXP_PIPED_WIKILINK_ONLY, $value, $link) && preg_match($pattern, mb_trim($link[1]))) {
-            return true;
+        $labels = [mb_trim($value)];
+        if (preg_match(REGEXP_PIPED_WIKILINK_ONLY, $value, $link)) {
+            $labels[] = mb_trim($link[1]);
         }
         if (preg_match(REGEXP_PLAIN_WIKILINK_ONLY, $value, $link)) {
-            $value = $link[1];
+            $labels[] = mb_trim($link[1]);
         }
-        return preg_match($pattern, mb_trim($value)) === 1;
+        foreach (self::ACCESS_PROVIDER_LABELS as $doi_prefix => $pattern) {
+            foreach ($labels as $label) {
+                if (preg_match($pattern, $label) === 1) {
+                    return $doi_prefix;
+                }
+            }
+        }
+        return '';
     }
 
-    private function has_non_researchgate_doi(): bool {
+    /** ResearchGate and Academia.edu host copies of works that other publishers register. */
+    private function is_access_provider_with_external_doi(string $value): bool {
+        $doi_prefix = self::access_provider_doi_prefix($value);
+        if ($doi_prefix === '') {
+            return false;
+        }
         $doi = $this->get_without_comments_and_placeholders('doi');
-        return !str_starts_with($doi, '10.13140/') && doi_valid($doi);
+        return !str_starts_with($doi, $doi_prefix) && doi_valid($doi);
     }
 
     /** Only a single, editable container may be moved to via=. */
-    public function researchgate_source_field(): string {
-        if (!$this->has_non_researchgate_doi() || !in_array($this->wikiname(), ['cite web', 'cite journal', 'citation'], true)) {
+    public function access_provider_source_field(): string {
+        if (!in_array($this->wikiname(), ['cite web', 'cite journal', 'citation'], true)) {
             return '';
         }
         $field = '';
@@ -5316,7 +5338,7 @@ final class Template
                 continue;
             }
             if ($field !== '' || !in_array($name, ['journal', 'work', 'website'], true) ||
-                !self::is_researchgate_label($parameter->val) ||
+                !$this->is_access_provider_with_external_doi($parameter->val) ||
                 str_contains($parameter->parsed_text(), 'CITATION_BOT_PLACEHOLDER') ||
                 !$this->blank(['script-' . $name, 'trans-' . $name])) {
                 return '';
@@ -7602,7 +7624,7 @@ final class Template
 
                 case 'work':
                     if ($this->wikiname() === 'cite journal' &&
-                        self::is_researchgate_label($this->get($param)) && $this->has_non_researchgate_doi()) {
+                        $this->is_access_provider_with_external_doi($this->get($param))) {
                         return; // Wait for the DOI metadata before relabelling the access provider.
                     }
                     if ($this->wikiname() === 'cite book' && $this->is_book_series('work')) {

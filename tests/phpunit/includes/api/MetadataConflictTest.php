@@ -161,6 +161,51 @@ final class MetadataConflictTest extends testBaseClass {
         });
     }
 
+    public function testAcademiaEduJournalIsReplacedByMatchingDoiMetadata(): void {
+        // https://en.wikipedia.org/w/index.php?title=War_of_the_Sicilian_Vespers&diff=prev&oldid=1393847526
+        $doi = '10.2436/20.1000.01.3';
+        $url = 'https://www.academia.edu/48614921';
+        foreach (['Academia.edu', 'Academia', 'academia.EDU', 'www.academia.edu', '[[Academia.edu]]', '[[Academia.edu|Academia]]'] as $label) {
+            $template = $this->make_citation('{{Cite journal|last=Montagut|first=Tomas|date=2009-01-01' .
+                '|title=Barcelona, a Society and Its Law: 11TH-13TH Centuries|url=' . $url . '|doi=' . $doi . '|journal=' . $label . '}}');
+            $this->assertTrue($template->incomplete(), $label);
+            $this->assertFalse($template->add_if_new('journal', 'Unverified journal'), $label);
+            process_doi_json($template, $doi, [
+                'DOI' => $doi, 'type' => 'article-journal', 'container-title' => 'Catalan Historical Review',
+                'issue' => '1', 'page' => '35–46 ', 'title' => 'Barcelona, a Society and its Law: 11th-13th Centuries',
+            ]);
+            $this->assertSame('Catalan Historical Review', $template->get('journal'), $label);
+            $this->assertSame('1', $template->get('issue'), $label);
+            $this->assertSame($label, $template->get('via'));
+            $this->assertSame($url, $template->get('url'), $label);
+        }
+    }
+
+    public function testAcademiaEduOwnDoiAndSimilarJournalsStayProtected(): void {
+        foreach ([
+            ['10.20935/AL1234', 'Academia.edu'], ['10.20935/AcadBiol1234', 'Academia'],
+            [self::DOI, 'Academia Letters'], [self::DOI, '[[Academia (journal)|Academia]]'], [self::DOI, '((Academia.edu))'],
+        ] as [$doi, $journal]) {
+            $template = $this->make_citation('{{cite journal|title=' . self::TITLE . '|journal=' . $journal . '|doi=' . $doi . '}}');
+            process_doi_json($template, $doi, ['DOI' => $doi, 'type' => 'article-journal', 'container-title' => self::JOURNAL]);
+            $this->assertSame($journal, $template->get3('journal'));
+            $this->assertTrue($template->blank('via'));
+        }
+    }
+
+    public function testJournalReallyNamedAcademiaIsKept(): void {
+        $record = ['DOI' => self::DOI, 'type' => 'article-journal', 'container-title' => 'Academia'];
+        foreach (['', '|journal=Academia', '|work=Academia'] as $field) {
+            $template = $this->make_citation('{{cite journal|title=' . self::TITLE . '|doi=' . self::DOI . $field . '}}');
+            process_doi_json($template, self::DOI, $record);
+            $this->assertSame('Academia', $template->get('journal'), $field);
+            $this->assertTrue($template->blank('via'), $field);
+        }
+        $template = $this->make_citation('{{cite journal|title=' . self::TITLE . '|doi=' . self::DOI . '}}');
+        $this->assertFalse($template->add_if_new('journal', 'Academia.edu', 'crossref'));
+        $this->assertFalse($template->add_if_new('journal', 'Academia'));
+    }
+
     #[DataProvider('openUrlPublicationYearCases')]
     public function testCrossrefSelectsPublicationYear(string $years, string $cited, string $expected): void {
         $template = $this->make_citation('{{cite journal|doi=' . self::DOI . $cited . '}}');
