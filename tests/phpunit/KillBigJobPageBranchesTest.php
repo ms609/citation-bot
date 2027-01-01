@@ -97,6 +97,9 @@ final class KillBigJobPageBranchesTest extends PHPUnit\Framework\TestCase {
         $body = $this->runPage();
 
         $this->assertStringContainsString('Only GET and POST requests are supported', $body);
+        $this->assertSame(405, http_response_code());
+        $this->assertStringNotContainsString('Stop large job', $body);
+        $this->assertStringNotContainsString('No existing large job found', $body);
     }
 
     #[RunInSeparateProcess]
