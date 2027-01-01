@@ -1099,7 +1099,10 @@ function acm_requires_proceedings_verification(SimpleXMLElement $openurl, object
 
 /** Retain a supplied ISBN from a verified edition pair without choosing an edition for the editor. */
 function acm_proceedings_isbn(SimpleXMLElement $openurl, object $rest, string $cited): ?string {
-    $isbns = $openurl->isbn;
+    $isbns = $openurl->isbn ?? null;
+    if ($isbns === null) {
+        return '';
+    }
     if ($isbns->count() < 2) {
         return (string) $isbns;
     }
