@@ -291,9 +291,11 @@ final class Template
                 $example = $this->param[0]->parsed_text();
             }
             $example = preg_replace('~[^\s=][^=]*[^\s=]~u', 'X', $example); // Collapse strings
-            $example = preg_replace('~ +~u', ' ', $example); // Collapse spaces
+            if ($example !== null) {
+                $example = preg_replace('~ +~u', ' ', $example); // Collapse spaces
+            }
             // Check if messed up, and do not use bad styles
-            if (mb_substr_count($example, '=') !== 1 || mb_substr_count($example, "\n") > 1 || $example === 'X = X') {
+            if ($example === null || mb_substr_count($example, '=') !== 1 || mb_substr_count($example, "\n") > 1 || $example === 'X = X') {
                 $example = ' X=X ';
             } elseif ($example === 'X=X') {
                 $example = 'X=X ';
@@ -335,14 +337,31 @@ final class Template
     private function split_params(string $text): void {
         // Replace | characters that are inside template parameter/value pairs
         $PIPE_REGEX = "~(\[\[[^\[\]]*)(?:\|)([^\[\]]*\]\])~u";
-        while (preg_match($PIPE_REGEX, $text)) {
-            $text = preg_replace_callback(
-            $PIPE_REGEX,
-            static function (array $matches): string {
-                return $matches[1] . PIPE_PLACEHOLDER . $matches[2];
-            },
-            $text
+        while (true) {
+            $match = preg_match($PIPE_REGEX, $text);
+            if ($match === false && preg_last_error() === PREG_BAD_UTF8_ERROR) {
+                // Like Parameter::parse_text(), retain legacy bytes while still
+                // protecting the ASCII wikilink delimiters.
+                $PIPE_REGEX = '~(\[\[[^\[\]]*)(?:\|)([^\[\]]*\]\])~';
+                $match = preg_match($PIPE_REGEX, $text);
+            }
+            if ($match === false) {
+                throw new Exception('page_error');
+            }
+            if ($match === 0) {
+                break;
+            }
+            $protected = preg_replace_callback(
+                $PIPE_REGEX,
+                static function (array $matches): string {
+                    return $matches[1] . PIPE_PLACEHOLDER . $matches[2];
+                },
+                $text
             );
+            if ($protected === null) {
+                throw new Exception('page_error');
+            }
+            $text = $protected;
         }
         $params = explode('|', $text);
         foreach ($params as $i => $text_found) {
