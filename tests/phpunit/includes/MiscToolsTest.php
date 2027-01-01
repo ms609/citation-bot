@@ -243,7 +243,7 @@ final class MiscToolsTest extends testBaseClass {
             print_r($duplicates);
             $this->flush();
         }
-        $this->assertEmpty($duplicates);
+        $this->assertCount(0, $duplicates);
     }
 
     public function testNoDuplicatesHandlesSpecialInputFirstVariant(): void {
@@ -259,7 +259,7 @@ final class MiscToolsTest extends testBaseClass {
             print_r($duplicates);
             $this->flush();
         }
-        $this->assertEmpty($duplicates);
+        $this->assertCount(0, $duplicates);
     }
 
     public function testAllKnownParametersHavePriorParameterMappings(): void {
@@ -283,7 +283,7 @@ final class MiscToolsTest extends testBaseClass {
             print_r($bad);
             $this->flush();
         }
-        $this->assertEmpty($bad);
+        $this->assertCount(0, $bad);
     }
 
     public function testEquivalentParametersAuthor(): void {

@@ -787,7 +787,7 @@ final class ConstantsTest extends testBaseClass {
             print_r($found);
             $this->flush();
         }
-        $this->assertEmpty($found, 'New Parameter with numbers found');
+        $this->assertCount(0, $found, 'New Parameter with numbers found');
     }
 
     public function testDoiConditionalStructure(): void {

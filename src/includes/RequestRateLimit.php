@@ -589,7 +589,7 @@ function big_run_try_lock($handle, int $attempts = 1, int $sleep_microseconds = 
  * failed acquisitions close their descriptors before returning. The caller
  * must release a successfully acquired descriptor in a finally block.
  *
- * @return array{status: 'open_failed'|'busy'}|array{status: 'locked', handle: resource}
+ * @return array{status: 'open_failed'}|array{status: 'busy'}|array{status: 'locked', handle: resource}
  * @phpstan-impure
  */
 function big_run_acquire_state_lock(string $base_directory, int $attempts = 1): array {

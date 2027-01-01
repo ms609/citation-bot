@@ -257,8 +257,9 @@ final class Template
             }
         }
 
-        $this->initial_empty_implicit_params = [];
-        $this->initial_param = $this->parameter_snapshot($this->initial_empty_implicit_params);
+        $empty_implicit_params = [];
+        $this->initial_param = $this->parameter_snapshot($empty_implicit_params);
+        $this->initial_empty_implicit_params = $empty_implicit_params ?? [];
         foreach ($this->param as $p) {
             // Save author params for special handling
             if (in_array($p->param, FLATTENED_AUTHOR_PARAMETERS, true) && $p->val) {
