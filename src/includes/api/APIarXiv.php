@@ -71,7 +71,7 @@ function parse_arxiv_xml_response(string $response): ?SimpleXMLElement {
  */
 function arxiv_entries_for_ids(SimpleXMLElement $xml, array $ids): array {
     $entry_map = [];
-    foreach ($xml->entry as $entry) {
+    foreach ($xml->entry ?? [] as $entry) {
         $raw_id = (string) $entry->id;
         if (!preg_match('~^https?://arxiv\.org/abs/(.+)$~', $raw_id, $match)) {
             continue;
@@ -121,8 +121,9 @@ function arxiv_api(array $ids, array &$templates): void {  // Pointer to save me
         report_warning("No valid response from arXiv.");        // @codeCoverageIgnore
         return;                                  // @codeCoverageIgnore
     }
-    if ((string) $xml->entry->title === "Error") {
-        $the_error = (string) $xml->entry->summary;
+    $first_entry = $xml->entry ?? null;
+    if ($first_entry !== null && (string) $first_entry->title === "Error") {
+        $the_error = (string) $first_entry->summary;
         if (mb_stripos($the_error, 'incorrect id format for') !== false) {
             report_warning("arXiv search failed: " . echoable($the_error));
         } else {
@@ -178,7 +179,7 @@ function arxiv_api(array $ids, array &$templates): void {  // Pointer to save me
                 expand_by_doi($this_template);
             }
         }
-        foreach ($entry->author as $auth) {
+        foreach ($entry->author ?? [] as $auth) {
             $i++;
             $name = (string) $auth->name;
             if (preg_match("~(.+\.)(.+?)$~", $name, $names) || preg_match('~^\s*(\S+) (\S+)\s*$~', $name, $names)) {
@@ -204,7 +205,9 @@ function arxiv_api(array $ids, array &$templates): void {  // Pointer to save me
             $the_title = str_replace('  ', ' ', $the_title);                          // @codeCoverageIgnore
         }
         $this_template->add_if_new("title", $the_title, 'arxiv'); // Formatted by add_if_new
-        $this_template->add_if_new("class", (string) $entry->category["term"], 'arxiv');
+        if (isset($entry->category['term'])) {
+            $this_template->add_if_new("class", (string) $entry->category['term'], 'arxiv');
+        }
         $int_time = strtotime((string) $entry->published);
         if ($int_time !== false) {
             $this_template->add_if_new("year", date("Y", $int_time), 'arxiv');

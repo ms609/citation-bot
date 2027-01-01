@@ -240,13 +240,18 @@ function apply_google_book_details(Template $template, string $data): void {
     if ($xml === null) {
         return;
     }
-    if ($xml->dc___title[1]) {
-        $template->add_if_new('title', wikify_external_text(str_replace("___", ":", $xml->dc___title[0] . ": " . $xml->dc___title[1])));
+    $titles = $xml->dc___title ?? null;
+    if ($titles !== null && isset($titles[0], $titles[1]) && (string) $titles[0] !== '' && (string) $titles[1] !== '') {
+        $title = (string) $titles[0] . ": " . (string) $titles[1];
     } else {
-        $template->add_if_new('title', wikify_external_text(str_replace("___", ":", (string) $xml->title)));
+        $title = (string) ($xml->title ?? '');
+        if ($title === '' && $titles !== null && isset($titles[0])) {
+            $title = (string) $titles[0];
+        }
     }
+    $template->add_if_new('title', wikify_external_text(str_replace("___", ":", $title)));
     $isbn = '';
-    foreach ($xml->dc___identifier as $ident) {
+    foreach ($xml->dc___identifier ?? [] as $ident) {
         if (preg_match("~isbn.*?([\d\-]{9}[\d\-]+)~i", (string) $ident, $match)) {
             $isbn = $match[1];
         }
@@ -256,7 +261,7 @@ function apply_google_book_details(Template $template, string $data): void {
     $i = 0;
     if ($template->blank([...FIRST_EDITOR_ALIASES, ...FIRST_AUTHOR_ALIASES, 'publisher', 'journal', 'magazine', 'periodical'])) {
         // Too many errors in gBook database to add to existing data. Only add if blank.
-        foreach ($xml->dc___creator as $author) {
+        foreach ($xml->dc___creator ?? [] as $author) {
             if (mb_strtolower(str_replace("___", ":", (string) $author)) === "gale group") {
                 break;
             }
