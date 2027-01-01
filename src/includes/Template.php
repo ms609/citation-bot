@@ -1499,6 +1499,31 @@ final class Template
     }
 
     /**
+     * Expand a decimal page-range end without saturating an out-of-range
+     * cast or promoting overflowing arithmetic to a float.
+     */
+    private static function expanded_page_range_end(string $start, string $end): ?int {
+        $first = parse_decimal_integer($start);
+        $last = parse_decimal_integer($end);
+        if ($first === null || $last === null) {
+            return null;
+        }
+        if ($last >= $first) {
+            return $last;
+        }
+        // At most nine trailing digits, matching the historical expansion rule.
+        $modulus = 1;
+        for ($i = 0, $digits = min(mb_strlen($end), 9); $i < $digits; $i++) {
+            $modulus *= 10;
+        }
+        $prefix = $first - ($first % $modulus);
+        if ($last > PHP_INT_MAX - $prefix) {
+            return null;
+        }
+        return $prefix + $last;
+    }
+
+    /**
      * Adds a parameter to a template if the parameter and its equivalents are blank.
      * $api (string) specifies the API route by which a parameter was found; this will log the
      * parameter so it is not used to trigger a new search via the same API.
@@ -2851,14 +2876,12 @@ final class Template
                         preg_match("~^[a-zA-Z]?[a-zA-Z]?(\d+)[a-zA-Z]?[a-zA-Z]?~u", $all_page_values, $oldpagenos)
                     ) {
                         // Just had a single number before
-                        $first_page = (int) $newpagenos[1];
-                        $last_page = (int) $newpagenos[2];
-                        $old_page = (int) $oldpagenos[1];
-                        if ($last_page < $first_page) {
-                            // 2342-5 instead of 2342-2345
-                            // Replace only as many trailing digits as the abbreviated end page has: 1298-305 is 1298-1305
-                            $page_modulus = 10 ** min(mb_strlen($newpagenos[2]), 9);
-                            $last_page = $last_page + $page_modulus * intdiv($first_page, $page_modulus);
+                        $first_page = parse_decimal_integer($newpagenos[1]);
+                        $last_page = self::expanded_page_range_end($newpagenos[1], $newpagenos[2]);
+                        $old_page = parse_decimal_integer($oldpagenos[1]);
+                        if ($first_page === null || $last_page === null || $old_page === null) {
+                            // We cannot prove the editor's specific locator is outside the range.
+                            return false;
                         }
                         if ($old_page > $first_page && $old_page <= $last_page) {
                             foreach (['pages', 'page', 'pp', 'p', 'article-number'] as $forget_blank) {
@@ -2886,17 +2909,12 @@ final class Template
 
                     // Only expand endpoints PHP can parse in full as decimal integers.
                     if (preg_match("~^([0-9]+)[-–—‒]+([0-9]+)$~u", $value, $newpagenos)) {
-                        $first_page = (int) $newpagenos[1];
-                        $last_page = (int) $newpagenos[2];
-                        if ($last_page < $first_page) {
-                            // 2342-5 instead of 2342-2345
-                            // Replace only as many trailing digits as the abbreviated end page has: 1298-305 is 1298-1305
-                            $page_modulus = 10 ** min(mb_strlen($newpagenos[2]), 9);
-                            $last_page = $last_page + $page_modulus * intdiv($first_page, $page_modulus);
-                            if ($last_page > $first_page) {
-                                // Paranoid
-                                $value = (string) $first_page . "–" . (string) $last_page;
-                            }
+                        $first_page = parse_decimal_integer($newpagenos[1]);
+                        $literal_end = parse_decimal_integer($newpagenos[2]);
+                        $last_page = self::expanded_page_range_end($newpagenos[1], $newpagenos[2]);
+                        if ($first_page !== null && $literal_end !== null && $literal_end < $first_page &&
+                            $last_page !== null && $last_page > $first_page) {
+                            $value = (string) $first_page . "–" . (string) $last_page;
                         }
                     }
 
