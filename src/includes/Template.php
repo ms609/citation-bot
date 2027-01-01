@@ -2121,7 +2121,7 @@ final class Template
                     return false;
                 }
                 $time = strtotime($value);
-                if ($time) { // should come in cleaned up
+                if ($time !== false) { // should come in cleaned up
                     $value = self::localize_dates($time);
                     return $this->add('access-date', $value);
                 }
@@ -2133,7 +2133,7 @@ final class Template
                     return false;
                 }
                 $time = strtotime($value);
-                if ($time) { // should come in cleaned up
+                if ($time !== false) { // should come in cleaned up
                     $value = self::localize_dates($time);
                     return $this->add('archive-date', $value);
                 }
@@ -3090,6 +3090,16 @@ final class Template
                 return false;
 
             case 'doi-broken-date':
+                $time = strtotime($value);
+                if ($time === false) {
+                    return false;
+                }
+                $value = self::localize_dates($time);
+                // Compare normalized calendar dates, not time-of-day differences.
+                $the_new = strtotime($value);
+                if ($the_new === false) {
+                    return false;
+                }
                 $doi = $this->get_without_comments_and_placeholders('doi');
                 if (doi_has_invalid_registrant($doi)) {
                     report_warning('Malformed DOI registrant needs review: ' . echoable($doi));
@@ -3122,10 +3132,6 @@ final class Template
                         $this->forget($alias);
                     }
                 }
-                $time = strtotime($value);
-                if ($time) { // paranoid
-                    $value = self::localize_dates($time);
-                }
                 if ($this->blank(DOI_BROKEN_ALIASES)) {
                     if (!isset(NULL_DOI_LIST[$this->get('doi')])) {
                         bot_debug_log("Marking bad HDL: " . $this->get('doi'));
@@ -3133,7 +3139,6 @@ final class Template
                     return $this->add($param_name, $value);
                 }
                 $existing = strtotime($this->get('doi-broken-date'));
-                $the_new = strtotime($value);
                 if ($existing === false || $existing + 7 * 2592000 < $the_new || 2592000 * 7 + $the_new < $existing) {
                     // Seven months of difference
                     return $this->add($param_name, $value);
