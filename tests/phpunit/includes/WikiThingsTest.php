@@ -166,6 +166,28 @@ final class WikiThingsTest extends testBaseClass {
         $this->assertFalse(TripleBracket::TREAT_IDENTICAL_SEPARATELY);
     }
 
+    public function testExtractIdenticalCommentsSharesPlaceholder(): void {
+        $page = new Page();
+        $page->parse_text('<!-- same --> + <!-- other <tag> --> + <!-- same --> + <!-- other <tag> -->');
+        $comments = $page->extract_object(Comment::class);
+
+        $this->assertCount(2, $comments);
+        $first = sprintf(Comment::PLACEHOLDER_TEXT, 0);
+        $second = sprintf(Comment::PLACEHOLDER_TEXT, 1);
+        $this->assertSame($first . ' + ' . $second . ' + ' . $first . ' + ' . $second, $page->parsed_text());
+    }
+
+    public function testExtractIdenticalTemplatesSharesPlaceholder(): void {
+        $page = new Page();
+        $page->parse_text('{{example}} + {{another}} + {{example}}');
+        $templates = $page->extract_object(Template::class);
+
+        $this->assertCount(2, $templates);
+        $first = sprintf(Template::PLACEHOLDER_TEXT, 0);
+        $second = sprintf(Template::PLACEHOLDER_TEXT, 1);
+        $this->assertSame($first . ' + ' . $second . ' + ' . $first, $page->parsed_text());
+    }
+
     public function testCommentOverwrite(): void {
         $comment = new Comment();
         $comment->parse_text('<!-- first -->');

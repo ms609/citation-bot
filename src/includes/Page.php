@@ -972,7 +972,6 @@ class Page {
         $text = $this->text;
         $regexp_in = $class::REGEXP;
         $placeholder_text = $class::PLACEHOLDER_TEXT;
-        $treat_identical_separately = $class::TREAT_IDENTICAL_SEPARATELY;
         /** @var array<WikiThings|Template> $objects */
         $objects = [];
 
@@ -1008,7 +1007,7 @@ class Page {
                 $separator = $match[0];
                 $placeholder = sprintf($placeholder_text, $i);
                 $this->work_budget?->checkReplacement($text, $separator, $placeholder);
-                $exploded = $treat_identical_separately ? explode($separator, $text, 2) : explode($separator, $text);
+                $exploded = explode($separator, $text);
                 unset($separator, $text, $match);
                 $text = implode($placeholder, $exploded);
                 $i++;
@@ -1041,7 +1040,7 @@ class Page {
                 $separator = $match[0];
                 $placeholder = sprintf($placeholder_text, $i);
                 $this->work_budget?->checkReplacement($text, $separator, $placeholder);
-                $exploded = $treat_identical_separately ? explode($separator, $text, 2) : explode($separator, $text);
+                $exploded = explode($separator, $text);
                 unset($separator, $text, $match);
                 $text = implode($placeholder, $exploded);
                 $i++;
