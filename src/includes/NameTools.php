@@ -617,7 +617,7 @@ function under_two_authors(string $text): bool {
  * @return array<string>
  */
 function split_authors(string $str): array {
-    if (mb_strpos($str, ';')) {
+    if (mb_strpos($str, ';') !== false) {
         return explode(';', $str);
     }
     return explode(',', $str);
