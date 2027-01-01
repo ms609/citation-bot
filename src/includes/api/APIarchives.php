@@ -890,7 +890,13 @@ function convert_to_utf8(string $value): string {
         return str_replace([" �Livelong� ", "Uni�o", "Independ�ncia", "Folke Ekstr�m"], [' "Livelong" ', "União", "Independência", "Folke Ekström"], $value);
     }
     $test = preg_replace('~[\'a-zA-Z0-9 ]+~', '', $value);
+    if ($test === null) {
+        return '';
+    }
     $test = mb_convert_encoding($test, 'utf-8', 'windows-1252');
+    if ($test === false) {
+        return '';
+    }
     $count_cr1 = mb_substr_count($value, "\xAE", '8bit') + mb_substr_count($value, "\xA9", '8bit');
     $count_cr2 = mb_substr_count($test, '®') + mb_substr_count($test, '©');
     $len1 = mb_strlen($value, '8bit');
@@ -902,7 +908,11 @@ function convert_to_utf8(string $value): string {
     $lq1 = mb_substr_count($value, "\x84", '8bit');
     $lq2 = mb_substr_count($test, "„");
     if ((1 + $count_cr1) === $count_cr2 && (4 + $len1 > $len2) && ($bad1 >= $bad2) && ($lq1 <= $lq2) && ($rq1 <= $rq2)) { // Special case for single (c) or (r) and did not grow much
-        $value = mb_convert_encoding($value, 'utf-8', 'windows-1252');
+        $converted = mb_convert_encoding($value, 'utf-8', 'windows-1252');
+        if ($converted === false) {
+            return '';
+        }
+        $value = $converted;
     }
     // Do not guess an unresolved encoding. Returning an empty string lets the
     // archive caller retain existing metadata instead of emitting mojibake.
