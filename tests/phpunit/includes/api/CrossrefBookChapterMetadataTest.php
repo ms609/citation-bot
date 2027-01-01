@@ -238,6 +238,9 @@ final class CrossrefBookChapterMetadataTest extends testBaseClass {
         $this->with_function_stubs([
             'doi_works' => true,
             'doi_active' => true,
+            // The stubbed body must have matching transport metadata, not a prior live transfer.
+            'bot_curl_last_transfer' => ['ok' => true, 'errno' => 0, 'error' => '', 'http_code' => 200],
+            'bot_curl_size_limit_log_context' => new WeakMap(),
             'query_crossref' => $openurl_available ? $openurl : null,
             'expand_doi_with_dx' => static function (Template $target, string $requested) use ($negotiated): void {
                 if ($negotiated !== []) {
