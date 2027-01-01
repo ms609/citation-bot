@@ -31,9 +31,6 @@ jobs:
         with:
           python-version: '3.13'
 
-      - name: Install Semgrep Community Edition
-        run: python -m pip install --disable-pip-version-check semgrep==1.187.0
-
       - name: Test Semgrep finding review policy
         run: python -m unittest discover -s .github/scripts -p 'test_ci_semgrep.py'
 
@@ -41,9 +38,14 @@ jobs:
         id: semgrep
         # Keep all registry rules enabled; only exact reviewed findings are non-blocking.
         shell: bash
+        env:
+          # Official image pinned by digest (Scorecard Pinned-Dependencies); update tag and digest together.
+          SEMGREP_IMAGE: semgrep/semgrep:1.187.0@sha256:0c8dfa7aa1ca8c50233ec9110e8cd88d139dedd603d56507493f74c6f4b3e062
         run: |
           status=0
-          semgrep scan \
+          docker run --rm --user "$(id -u):$(id -g)" --env HOME=/tmp \
+            --volume "$PWD:/src:ro" --workdir /src \
+            "$SEMGREP_IMAGE" semgrep scan \
             --oss-only \
             --config p/default \
             --config p/php \
