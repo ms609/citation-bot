@@ -10,7 +10,7 @@ updates:
       default-days: 7
       semver-major-days: 30
       semver-minor-days: 7
-      semver-patch-days: 3
+      semver-patch-days: 7
 
   - package-ecosystem: "npm"
     directory: "/"
@@ -20,7 +20,7 @@ updates:
       default-days: 7
       semver-major-days: 30
       semver-minor-days: 7
-      semver-patch-days: 3
+      semver-patch-days: 7
 
   - package-ecosystem: "github-actions"
     directories:
