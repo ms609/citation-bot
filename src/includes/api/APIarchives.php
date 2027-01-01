@@ -890,6 +890,9 @@ function convert_to_utf8(string $value): string {
         return str_replace([" �Livelong� ", "Uni�o", "Independ�ncia", "Folke Ekstr�m"], [' "Livelong" ', "União", "Independência", "Folke Ekström"], $value);
     }
     $test = preg_replace('~[\'a-zA-Z0-9 ]+~', '', $value);
+    if ($test === null) {
+        return '';
+    }
     $test = mb_convert_encoding($test, 'utf-8', 'windows-1252');
     $count_cr1 = mb_substr_count($value, "\xAE", '8bit') + mb_substr_count($value, "\xA9", '8bit');
     $count_cr2 = mb_substr_count($test, '®') + mb_substr_count($test, '©');
