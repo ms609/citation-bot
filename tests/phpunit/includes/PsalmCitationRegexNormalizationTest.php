@@ -13,7 +13,7 @@ final class PsalmCitationRegexNormalizationTest extends testBaseClass {
         try {
             $blank = $template->blank_other_than_comments('title');
         } finally {
-            uopz_unset_return('preg_replace');
+            $this->assertTrue(uopz_unset_return('preg_replace'));
         }
         $this->assertFalse($blank);
         $this->assertStringContainsString('Example article', $template->get('title'));
