@@ -28,13 +28,16 @@ final class PsalmTemplateRegexParsingTest extends testBaseClass {
         }
         $template = new Template();
         $split = new ReflectionMethod(Template::class, 'split_params');
-        $this->expectException(Exception::class);
-        $this->expectExceptionMessage('page_error');
+        $exception = null;
         $this->assertTrue(uopz_set_return('preg_replace_callback', null));
         try {
             $split->invoke($template, 'title=[[Example|Label]]|year=2024');
+        } catch (Exception $caught) {
+            $exception = $caught;
         } finally {
-            uopz_unset_return('preg_replace_callback');
+            $this->assertTrue(uopz_unset_return('preg_replace_callback'));
         }
+        $this->assertInstanceOf(Exception::class, $exception);
+        $this->assertSame('page_error', $exception->getMessage());
     }
 }
