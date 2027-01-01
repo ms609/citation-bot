@@ -782,4 +782,16 @@ final class NameToolsEdgeCaseTest extends testBaseClass {
             'embedded space' => ['2 nd'],
         ];
     }
+
+    public function testSplitAuthorsPreservesLeadingEmptySemicolonComponent(): void {
+        $this->assertSame(['', 'Smith, Jane', 'Jones, John'], split_authors(';Smith, Jane;Jones, John'));
+    }
+
+    public function testSplitAuthorsRecognizesOnlySemicolon(): void {
+        $this->assertSame(['', ''], split_authors(';'));
+    }
+
+    public function testSplitAuthorsStillUsesCommaWhenNoSemicolonExists(): void {
+        $this->assertSame(['Smith', 'Jones'], split_authors('Smith,Jones'));
+    }
 }
