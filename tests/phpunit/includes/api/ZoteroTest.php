@@ -282,7 +282,7 @@ final class ZoteroTest extends testBaseClass {
     public function testCitoidExampleDocumentsOptInWithoutChangingExistingConfiguration(): void {
         $example_path = dirname(__DIR__, 4) . '/env.php.example';
         $source = file_get_contents($example_path);
-        $this->assertNotFalse($source);
+        $this->assertIsString($source, 'Could not read the environment example fixture');
         $this->assertStringContainsString(
             "// @putenv('CITOID_RATE_LIMIT_DIR=/absolute/shared/flock-capable/path');", $source
         );
@@ -373,6 +373,7 @@ final class ZoteroTest extends testBaseClass {
             $this->assertSame($inode, fileinode($lock));
             $this->assertSame($legacy, file_get_contents($lock));
             $first = file_get_contents($state);
+            $this->assertIsString($first, 'Could not read committed Citoid state fixture');
             $this->assertMatchesRegularExpression('/^CB1\|[0-9]{10,12}\.[0-9]{6}\|[0-9a-f]{16}\n$/', $first);
             $this->assertTrue($throttle->invoke(null, $dir));
             $this->assertNotSame($first, file_get_contents($state));
@@ -857,7 +858,7 @@ final class ZoteroTest extends testBaseClass {
                 'itemType' => 'webpage',
             ],
         ];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
 
         Zotero::process_zotero_response($zotero_response, $template, '', 0);
 
@@ -903,7 +904,7 @@ final class ZoteroTest extends testBaseClass {
                 'creators' => ['unexpected scalar creator'],
             ],
         ];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
 
         Zotero::process_zotero_response($zotero_response, $template, '', 0);
 
@@ -916,7 +917,7 @@ final class ZoteroTest extends testBaseClass {
         $access_date = 0;
         $url = '';
         $zotero_data = '';
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame($text, $template->parsed_text());
     }
@@ -927,7 +928,7 @@ final class ZoteroTest extends testBaseClass {
         $access_date = 0;
         $url = '';
         $zotero_data = 'Some stuff that should be encoded nicely';
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame($text, $template->parsed_text());
     }
@@ -938,7 +939,7 @@ final class ZoteroTest extends testBaseClass {
         $access_date = 0;
         $url = '';
         $zotero_data = (object) ['title' => 'not found'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame($text, $template->parsed_text());
     }
@@ -950,7 +951,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'NOT FOUND'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame($text, $template->parsed_text());
     }
@@ -962,7 +963,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'oup accepted manuscript', 'itemType' => 'webpage'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame($text, $template->parsed_text());
     }
@@ -974,7 +975,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['bookTitle' => 'oup accepted manuscript', 'itemType' => 'webpage', 'title' => 'this is good stuff'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame($text, $template->parsed_text());
     }
@@ -986,7 +987,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['publicationTitle' => 'oup accepted manuscript', 'itemType' => 'webpage', 'title' => 'this is good stuff'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame($text, $template->parsed_text());
     }
@@ -998,7 +999,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['bookTitle' => '(pdf) This is a Title (pdf)', 'publisher' => 'JoeJoe', 'title' => 'Billy', 'itemType' => 'bookSection'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('cite book', $template->wikiname());
         $this->assertSame('Billy', $template->get2('chapter'));
@@ -1013,7 +1014,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Billy', 'itemType' => 'journalArticle'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('cite web', $template->wikiname()); // Does not change because no work parameter is set
         $this->assertSame('Billy', $template->get2('title'));
@@ -1026,7 +1027,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Billy', 'itemType' => 'magazineArticle'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('cite magazine', $template->wikiname());
         $this->assertSame('Billy', $template->get2('title'));
@@ -1039,7 +1040,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Billy', 'itemType' => 'blogPost'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('cite web', $template->wikiname());
         $this->assertSame('Billy', $template->get2('title'));
@@ -1052,7 +1053,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Billy', 'itemType' => 'film'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('cite web', $template->wikiname());
         $this->assertSame('Billy', $template->get2('title'));
@@ -1065,7 +1066,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Billy', 'itemType' => 'thesis', 'university' => 'IowaIowa', 'thesisType' => 'M.S.'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('cite thesis', $template->wikiname());
         $this->assertSame('Billy', $template->get2('title'));
@@ -1080,7 +1081,7 @@ final class ZoteroTest extends testBaseClass {
         $url = 'http://cnn.com/story';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Billy', 'itemType' => 'webpage'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('cite news', $template->wikiname());
         $this->assertSame('Billy', $template->get2('title'));
@@ -1096,7 +1097,7 @@ final class ZoteroTest extends testBaseClass {
         $url = 'http://cnn.com/story';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Billy', 'itemType' => 'webpage'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('cite news', $template->wikiname());
         $this->assertSame('Billy', $template->get2('title'));
@@ -1112,7 +1113,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Billy', 'itemType' => 'webpage', 'extra' => 'PMID: 25408617 PMCID: PMC4233402'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('25408617', $template->get2('pmid'));
         $this->assertSame('4233402', $template->get2('pmc'));
@@ -1125,7 +1126,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Billy', 'itemType' => 'webpage', 'extra' => 'PMID: 25408617, 25408617'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('25408617', $template->get2('pmid'));
     }
@@ -1137,7 +1138,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Billy', 'itemType' => 'webpage', 'extra' => 'IMDb ID: nm321432123'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('Billy', $template->get2('title'));
     }
@@ -1149,7 +1150,7 @@ final class ZoteroTest extends testBaseClass {
         $url = NO_DATE_WEBSITES[1];
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Billy', 'itemType' => 'webpage', 'date' => '2010'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertNull($template->get2('date'));
         $this->assertNull($template->get2('year'));
@@ -1162,7 +1163,7 @@ final class ZoteroTest extends testBaseClass {
         $url = 'https://www.nga.org/governor/william-calhoun-mcdonald/';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'William Calhoun McDonald', 'itemType' => 'blogPost', 'date' => '2011-01-01'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertNull($template->get2('date'));
         $this->assertNull($template->get2('year'));
@@ -1175,7 +1176,7 @@ final class ZoteroTest extends testBaseClass {
         $url = 'https://www.nga.org/news/press-releases/state-local-governments-to-the-president-congress-re-open-the-federal-government-now/';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'STATE & LOCAL GOVERNMENTS TO THE PRESIDENT & CONGRESS', 'itemType' => 'blogPost', 'date' => '2019-01-24'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertNotNull($template->get2('date'));
     }
@@ -1187,7 +1188,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Billy', 'itemType' => 'bookSection'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('cite book', $template->wikiname());
         $this->assertSame('Billy', $template->get2('title'));
@@ -1202,7 +1203,7 @@ final class ZoteroTest extends testBaseClass {
         $author[0] = [0 => 'This is not a human author by any stretch of the imagination correspondent corporation', 1 => 'correspondent'];
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Billy', 'itemType' => 'webpage', 'author' => $author];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('Billy', $template->get2('title'));
         $this->assertTrue($template->blank(['author', 'author1', 'last1', 'first1', 'first', 'last']));
@@ -1215,7 +1216,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Billy', 'itemType' => 'webpage', 'DOI' => 'http://dx.doi.org/10.1021/acs.analchem.8b04567' ];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('10.1021/acs.analchem.8b04567', $template->get2('doi'));
     }
@@ -1229,7 +1230,7 @@ final class ZoteroTest extends testBaseClass {
         $creators[0] = (object) ['creatorType' => 'editor', 'firstName' => "Joe", "lastName" => ""];
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Billy', 'itemType' => 'report', 'creators' => $creators];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('Billy', $template->get2('title'));
         $this->assertSame('Joe', $template->get2('editor1'));
@@ -1244,7 +1245,7 @@ final class ZoteroTest extends testBaseClass {
         $creators[0] = (object) ['creatorType' => 'translator', 'firstName' => "Joe", "lastName" => ""];
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Billy', 'itemType' => 'report', 'creators' => $creators];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('Billy', $template->get2('title'));
         $this->assertSame('Joe', $template->get2('translator1'));
@@ -1257,7 +1258,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => "������Junk�����������", 'itemType' => 'webpage'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertNull($template->get2('title'));
     }
@@ -1269,7 +1270,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Billy', 'itemType' => 'webpage', 'extra' => 'type: dataset'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('Billy', $template->get2('title'));
     }
@@ -1283,7 +1284,7 @@ final class ZoteroTest extends testBaseClass {
         $creators[0] = (object) ['creatorType' => 'author', 'firstName' => "Joe", "lastName" => ""];
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Billy', 'itemType' => 'report', 'creators' => $creators];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('Billy', $template->get2('title'));
         $this->assertSame('Joe', $template->get2('author1'));
@@ -1306,7 +1307,7 @@ final class ZoteroTest extends testBaseClass {
             'publicationTitle' => "Fun N' Taste",
             'creators' => $creators,
         ];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertNull($template->get2('last1'));
         $this->assertNull($template->get2('first1'));
@@ -1328,7 +1329,7 @@ final class ZoteroTest extends testBaseClass {
             'itemType' => 'report',
             'creators' => $creators,
         ];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertNull($template->get2('last1'));
         $this->assertNull($template->get2('first1'));
@@ -1345,7 +1346,7 @@ final class ZoteroTest extends testBaseClass {
         $author[2] = [0 => 'Jackson', 1 => ''];
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Billy', 'itemType' => 'webpage', 'author' => $author];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('Billy', $template->get2('title'));
         $this->assertSame('Smith', $template->get2('author1'));
@@ -1374,7 +1375,7 @@ final class ZoteroTest extends testBaseClass {
             'publicationTitle' => 'Reuters',
             'creators' => $creators,
         ];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('Nostro', $template->get2('last1'));
         $this->assertSame('Gianluca Lo', $template->get2('first1'));
@@ -1401,7 +1402,7 @@ final class ZoteroTest extends testBaseClass {
         $author[3] = [0 => 'vallari ', 1 => ' srivastava'];
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Billy', 'itemType' => 'webpage', 'author' => $author];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('Nostro', $template->get2('last1'));
         $this->assertSame('Gianluca Lo', $template->get2('first1'));
@@ -1520,7 +1521,7 @@ final class ZoteroTest extends testBaseClass {
         $creators[2] = (object) ['creatorType' => 'editor', 'firstName' => 'John', 'lastName' => 'Smith'];
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Billy', 'itemType' => 'report', 'creators' => $creators];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('Smith', $template->get2('last1'));
         $this->assertSame('John', $template->get2('first1'));
@@ -1557,7 +1558,7 @@ final class ZoteroTest extends testBaseClass {
         $creators[0] = (object) ['creatorType' => 'author', 'firstName' => "Joe", "lastName" => ""];
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Central Authentication Service', 'itemType' => 'report', 'creators' => $creators];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame($text, $template->parsed_text());
     }
@@ -1569,7 +1570,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Billy', 'itemType' => 'webpage', 'extra' => 'DOI: 10.1038/546031a'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('10.1038/546031a', $template->get2('doi'));
     }
@@ -1587,7 +1588,7 @@ final class ZoteroTest extends testBaseClass {
     public function testZoteroResponseChecksTitleCiteJournalIdEmpty(): void {
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Billy', 'itemType' => 'journalArticle', 'publicationTitle' => "X"];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         $access_date = 0;
         $text = '{{cite web|id=}}';
 
@@ -1627,7 +1628,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Billy', 'itemType' => 'newspaperArticle', 'publicationTitle' => "X"];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('cite web', $template->wikiname());
         $this->assertSame('Billy', $template->get2('title'));
@@ -1641,7 +1642,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['date' => '12 December 2020', 'title' => 'Billy', 'itemType' => 'newspaperArticle', 'publicationTitle' => "X"];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame($text, $template->parsed_text());
     }
@@ -1653,7 +1654,7 @@ final class ZoteroTest extends testBaseClass {
         $url = 'https://www.sciencedirect.com/science/article/pii/S0024379512004405';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Geometry of the Welch bounds', 'itemType' => 'journalArticle', 'DOI' => '10.1016/j.laa.2012.05.036'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertNotNull($template->get2('url')); // Used to drop when gets doi
         $this->assertSame('10.1016/j.laa.2012.05.036', $template->get2('doi'));
@@ -1666,7 +1667,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'This', 'itemType' => 'journalArticle', 'publicationTitle' => 'nationalpost'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('National Post', $template->get2('journal'));
     }
@@ -1678,7 +1679,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'This', 'itemType' => 'journalArticle', 'publicationTitle' => 'financialpost'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('Financial Post', $template->get2('journal'));
     }
@@ -1690,7 +1691,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Learn New Stuff | Hello theee| THE DAILY STAR', 'itemType' => 'journalArticle'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('The Daily Star', $template->get2('journal'));
         $this->assertSame('Learn New Stuff', $template->get2('title'));
@@ -1703,7 +1704,7 @@ final class ZoteroTest extends testBaseClass {
         $url = 'www.edu.au';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Cultural Advice', 'itemType' => 'journalArticle'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertNull($template->get2('journal'));
         $this->assertNull($template->get2('title'));
@@ -1716,7 +1717,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '222.sfdb.org';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'This', 'itemType' => 'webpage', 'pages' => '34-55'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('sfdb.org', $template->get2('website'));
         $this->assertSame('34–55', $template->get2('pages'));
@@ -1729,7 +1730,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'This', 'itemType' => 'webpage', 'extra' => 'ADS Bibcode: 1234asdfghjklqwerty'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('1234asdfghjklqwerty', $template->get2('bibcode'));
     }
@@ -1741,7 +1742,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'This', 'itemType' => 'newspaperArticle', 'publicationTitle' => 'United States Census Bureau'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('United States Census Bureau', $template->get2('publisher'));
     }
@@ -1753,7 +1754,7 @@ final class ZoteroTest extends testBaseClass {
         $url = 'http://nature.com/';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'This', 'itemType' => 'report'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('cite journal', $template->wikiname());
     }
@@ -1765,7 +1766,7 @@ final class ZoteroTest extends testBaseClass {
         $url = 'http://nature.org/';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'This', 'itemType' => 'report'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('cite web', $template->wikiname());
     }
@@ -1885,7 +1886,7 @@ final class ZoteroTest extends testBaseClass {
         $creators[5] = (object) ['creatorType' => 'author', 'firstName' => "JoeAX", "lastName" => "SmithAX"];
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Billy', 'itemType' => 'report', 'creators' => $creators];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('{{cite web|last1=Smitha|first1=Joea|last2=Smithax|first2=Joeax|editor1=Smithe, Joee|editor2=Smithex, Joeex|translator1=Smitht, Joet|translator2=Smithtx, Joetx|title=Billy}}', $template->parsed_text());
     }
@@ -1897,7 +1898,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'X', 'chapter' => 'Y', 'year', 'pages' => '34-55'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('34–55', $template->get2('pages'));
     }
@@ -1909,7 +1910,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'X', 'chapter' => 'Y', 'year', 'pages' => '34-55'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('34–55', $template->get2('pages'));
     }
@@ -1921,7 +1922,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'This is the title of the chapter', 'year', 'pages' => '34-55'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('34–55', $template->get2('pages'));
     }
@@ -1933,7 +1934,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'This is the title of the chapter', 'extra' => 'PMID: 12345 OCLC: 7777 Open Library ID: OL1234M'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('12345', $template->get2('pmid'));
         $this->assertSame('7777', $template->get2('oclc'));
@@ -1948,7 +1949,7 @@ final class ZoteroTest extends testBaseClass {
         $url = 'https://e.vnexpress.net/news/travel/places/vietjet-to-launch-new-route-4765004.html';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Vietjet to launch new route', 'itemType' => 'webpage', 'publicationTitle' => 'VnExpress International – Latest news, business, travel and analysis from Vietnam'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('VnExpress International', $template->get2('work'));
     }
@@ -1960,7 +1961,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Some article', 'itemType' => 'webpage', 'publicationTitle' => 'Some Magazine'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('Some Magazine', $template->get2('work'));
     }
@@ -1973,7 +1974,7 @@ final class ZoteroTest extends testBaseClass {
         $url = 'https://www.dispatch.co.kr/2324926';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Enhypen pre-orders', 'itemType' => 'webpage', 'publicationTitle' => '디스패치 | 뉴스는 팩트다!'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('디스패치', $template->get2('work'));
     }
@@ -1986,7 +1987,7 @@ final class ZoteroTest extends testBaseClass {
         $url = 'http://www.sportsworldi.com/newsView/20190219537085';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => '가을로 가는 기차, 25일 컴백…두 번째 싱글 \'다시 이별\' 발표', 'itemType' => 'newspaperArticle', 'publicationTitle' => '가을로 가는 기차, 25일 컴백…두 번째 싱글 "다시 이별" 발표 스포츠월드'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('스포츠월드', $template->get2('work'));
     }
@@ -2353,7 +2354,7 @@ final class ZoteroTest extends testBaseClass {
         $author[2] = [0 => 'Julie', 1 => 'Bosman'];
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Test Article', 'itemType' => 'webpage', 'author' => $author];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         // Verify authors are numbered 1 and 2, not 1 and 3
         $this->assertSame('Aleaziz', $template->get2('last1'));
@@ -2374,7 +2375,7 @@ final class ZoteroTest extends testBaseClass {
         $author[1] = [0 => 'Jacob', 1 => 'Magid'];
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Test Article', 'itemType' => 'webpage', 'author' => $author];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         // Verify the remaining author is numbered 1, not 2
         $this->assertSame('Magid', $template->get2('last1'));
@@ -2396,7 +2397,7 @@ final class ZoteroTest extends testBaseClass {
         $author[4] = [0 => 'Farnaz', 1 => 'Fassihi'];
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Test Article', 'itemType' => 'webpage', 'author' => $author];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         // Verify authors are numbered 1, 2, 3 (not 3, 4, 5)
         $this->assertSame('Dahir', $template->get2('last1'));
@@ -2422,7 +2423,7 @@ final class ZoteroTest extends testBaseClass {
         $author[4] = [0 => 'Bob', 1 => 'Wilson'];
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Test Article', 'itemType' => 'webpage', 'author' => $author];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         // Verify authors are numbered 1, 2, 3 (contiguously)
         $this->assertSame('Smith', $template->get2('last1'));
@@ -2445,7 +2446,7 @@ final class ZoteroTest extends testBaseClass {
         $author[1] = [0 => 'Jacob', 1 => 'Magid']; // Should become author1
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Test Article', 'itemType' => 'webpage', 'author' => $author];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         // Verify the remaining author is numbered 1, not 2
         $this->assertSame('Magid', $template->get2('last1'));
@@ -2464,7 +2465,7 @@ final class ZoteroTest extends testBaseClass {
         $author[1] = [0 => 'Elisabeth', 1 => 'Drake'];    // Interview subject - should not be added as author
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Elisabeth Drake (interviewed by Anne Marie Atencio)', 'itemType' => 'document', 'author' => $author];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         // Verify no authors were added
         $this->assertNull($template->get2('last1'));
@@ -2486,7 +2487,7 @@ final class ZoteroTest extends testBaseClass {
         $author[1] = [0 => 'Jane', 1 => 'Doe'];
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Test Interview', 'itemType' => 'document', 'author' => $author];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertNull($template->get2('last1'));
         $this->assertNull($template->get2('first1'));
@@ -2505,7 +2506,7 @@ final class ZoteroTest extends testBaseClass {
         $author[0] = [0 => 'Anne Marie', 1 => 'Atencio'];
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Test Interview', 'itemType' => 'document', 'author' => $author];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertNull($template->get2('last1'));
         $this->assertNull($template->get2('first1'));
@@ -2522,7 +2523,7 @@ final class ZoteroTest extends testBaseClass {
         $author[0] = [0 => 'Efi', 1 => 'Chita']; // Site admin listed as author in Joomla metadata
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Presburger Award 2011', 'itemType' => 'webpage', 'author' => $author];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         // Author must NOT have been added
         $this->assertNull($template->get2('last1'));
@@ -2537,7 +2538,7 @@ final class ZoteroTest extends testBaseClass {
         $url = 'https://drive.google.com/file/d/example';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => 'Curriculum vitae', 'itemType' => 'webpage', 'publicationTitle' => 'Google Docs'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertNull($template->get2('work'));
     }
@@ -2557,7 +2558,7 @@ final class ZoteroTest extends testBaseClass {
         ];
 
         Zotero::process_zotero_response(
-            (string) json_encode($zotero_data),
+            json_encode($zotero_data, JSON_THROW_ON_ERROR),
             $template,
             'https://books.openedition.org/ceup/2007?lang=en',
             0
@@ -2584,7 +2585,7 @@ final class ZoteroTest extends testBaseClass {
         ];
 
         Zotero::process_zotero_response(
-            (string) json_encode($zotero_data),
+            json_encode($zotero_data, JSON_THROW_ON_ERROR),
             $template,
             'https://example.com/book/chapter',
             0
@@ -2611,7 +2612,7 @@ final class ZoteroTest extends testBaseClass {
         ];
 
         Zotero::process_zotero_response(
-            (string) json_encode($zotero_data),
+            json_encode($zotero_data, JSON_THROW_ON_ERROR),
             $template,
             'https://example.com/book',
             0
@@ -2635,7 +2636,7 @@ final class ZoteroTest extends testBaseClass {
         ];
 
         Zotero::process_zotero_response(
-            (string) json_encode($zotero_data),
+            json_encode($zotero_data, JSON_THROW_ON_ERROR),
             $template,
             'https://example.com/book/chapter',
             0
@@ -2662,7 +2663,7 @@ final class ZoteroTest extends testBaseClass {
         ];
 
         Zotero::process_zotero_response(
-            (string) json_encode($zotero_data),
+            json_encode($zotero_data, JSON_THROW_ON_ERROR),
             $template,
             'https://example.com/review',
             0
@@ -2681,7 +2682,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => "Clean Title\u{fffc} with Object Replacement Character", 'itemType' => 'webpage'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('Clean Title with Object Replacement Character', $template->get2('title'));
     }
@@ -2693,7 +2694,7 @@ final class ZoteroTest extends testBaseClass {
         $url = '';
         $zotero_data = [];
         $zotero_data[0] = (object) ['title' => "Title\x00with\x01control\x08chars", 'itemType' => 'webpage'];
-        $zotero_response = json_encode($zotero_data);
+        $zotero_response = json_encode($zotero_data, JSON_THROW_ON_ERROR);
         Zotero::process_zotero_response($zotero_response, $template, $url, $access_date);
         $this->assertSame('Titlewithcontrolchars', $template->get2('title'));
     }

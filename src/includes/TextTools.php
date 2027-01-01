@@ -282,7 +282,9 @@ function protect_journal_acronyms(string $text, array &$held): string {
                 return $matches[0];
             }
             $placeholder = 'CITATIONBOTJOURNALACRONYM' . count($held) . 'TOKEN';
-            $held[$placeholder] = $matches[1];
+            /** @var string $acronym The capture is the matched uppercase acronym. */
+            $acronym = $matches[1];
+            $held[$placeholder] = $acronym;
             return $placeholder;
         }, $text);
 }
